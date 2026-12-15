@@ -134,8 +134,8 @@ class Conversion:
         used for the error bars (sigma defaults to its diagonal). misfit: the accepted RMS
         disagreement between predicted and given df in units of sigma; by default 1 for
         independent values and 0.3 when a covariance is given, because values taken from a
-        fitted curve are already smoothed. With no sigma at all, misfit is a fraction of the
-        RMS of df (default 0.001).
+        fitted curve are already smoothed. With no sigma at all the values are taken as exact:
+        misfit is then a fraction of the RMS of df (default 0.00001).
         """
         d = np.asarray(df, dtype=float)
         if sigma is None and cov is not None:
@@ -143,7 +143,7 @@ class Conversion:
         relative = sigma is None
         if relative:
             sigma = np.full(len(d), max(float(np.sqrt(np.mean(d ** 2))), 1e-300))
-            target = 1e-3 if misfit is None else misfit
+            target = 1e-5 if misfit is None else misfit
         else:
             sigma = np.maximum(np.asarray(sigma, dtype=float), 1e-12)
             target = (0.3 if cov is not None else 1.0) if misfit is None else misfit
@@ -205,22 +205,43 @@ def sader_jarvis(z, df, sensor):
 
     The baseline method (Appl. Phys. Lett. 84, 1801 (2004)); the organizers use it. At this
     amplitude it is intrinsically several percent shallow for decay lengths of 0.5-0.8 A.
+    `df` may carry leading axes; heights run along the last one.
     """
     z = np.asarray(z, dtype=float)
     om = np.asarray(df, dtype=float) / sensor.f0_hz
     a, h, n = sensor.amplitude_a, z[1] - z[0], len(z)
-    dom = np.gradient(om, h)
-    energy, force = np.zeros(n), np.zeros(n)
+    dom = np.gradient(om, h, axis=-1)
+    energy, force = np.zeros(om.shape), np.zeros(om.shape)
     for i in range(n - 1):
         t = z[i + 1:] - z[i]
-        mid, slope = 0.5 * (om[i] + om[i + 1]), (om[i + 1] - om[i]) / h
+        mid, slope = 0.5 * (om[..., i] + om[..., i + 1]), (om[..., i + 1] - om[..., i]) / h
         w_u = t + (math.sqrt(a) / 4.0) * np.sqrt(t / math.pi) + a ** 1.5 / np.sqrt(2.0 * t)
-        body_u = np.trapezoid(om[i + 1:] * w_u, dx=h) if len(t) > 1 else 0.0
+        body_u = np.trapezoid(om[..., i + 1:] * w_u, dx=h, axis=-1) if len(t) > 1 else 0.0
         first_u = mid * (h * h / 2 + (math.sqrt(a) / 4) * (2 / 3) * h ** 1.5 / math.sqrt(math.pi) + a ** 1.5 * math.sqrt(2 * h))
-        energy[i] = body_u + first_u
-        f_int = (1.0 + math.sqrt(a) / (8.0 * np.sqrt(math.pi * t))) * om[i + 1:] - a ** 1.5 / np.sqrt(2.0 * t) * dom[i + 1:]
-        body_f = np.trapezoid(f_int, dx=h) if len(t) > 1 else 0.0
+        energy[..., i] = body_u + first_u
+        f_int = (1.0 + math.sqrt(a) / (8.0 * np.sqrt(math.pi * t))) * om[..., i + 1:] - a ** 1.5 / np.sqrt(2.0 * t) * dom[..., i + 1:]
+        body_f = np.trapezoid(f_int, dx=h, axis=-1) if len(t) > 1 else 0.0
         first_f = mid * h + mid * (math.sqrt(a) / (8.0 * math.sqrt(math.pi))) * 2 * math.sqrt(h) - slope * (a ** 1.5 / math.sqrt(2.0)) * 2 * math.sqrt(h)
-        force[i] = body_f + first_f
+        force[..., i] = body_f + first_f
     k2 = 2.0 * sensor.stiffness_n_per_m
     return k2 * energy * MEV_PER_NM_A2, k2 * force * PN_PER_NM_A
+
+
+def sader_jarvis_matrices(z, sensor):
+    """Sader-Jarvis as two matrices, for converting many columns at once: with df of shape (..., n),
+    energy (meV) = df @ M_energy and force (pN) = df @ M_force."""
+    return sader_jarvis(z, np.eye(len(z)), sensor)
+
+
+def conversion_matrices(sensor, z_top, n_basis=40, smoothing=1e-6):
+    """The conversion as one fixed linear map for a height range.
+
+    Returns (heights, to_energy, to_force, to_shift): with df given at `heights`,
+    energy (meV) = to_energy @ df, force (pN) = to_force @ df, and to_shift @ df is the
+    frequency shift the solution predicts, for checking that it reproduces its input.
+    `smoothing` is relative; the result does not depend on it (check_reference.py, part 2).
+    """
+    conv = Conversion(sensor, z_top, n_basis=n_basis)
+    scale = np.trace(conv.K.T @ conv.K) / np.trace(conv._penalty)
+    solve = conv.operator(np.ones(len(conv.z_eval)), smoothing * scale)
+    return conv.z_eval, conv.energy_matrix(conv.z_eval) @ solve, conv.force_matrix(conv.z_eval) @ solve, conv.K @ solve

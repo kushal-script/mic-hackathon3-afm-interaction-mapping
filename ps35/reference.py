@@ -13,8 +13,8 @@ What the reference is
 
        U_mol(x, y, z) = C10[ df(x, y, .) - df_substrate(.) ](z)
 
-   - df_substrate is the mean frequency shift over four 1 A squares in the corners of the
-     frame, which are bare gold.
+   - df_substrate is the mean of df over four 1 A squares in the corners of the frame, which
+     are bare gold. An estimate is converted with its own mean over the same squares.
    - C10 is the exact conversion of pes.py (frequency shift is the force gradient averaged
      over the swing; the force gradient is the unknown), with energy and force set to zero
      at 10 A. It is one fixed linear map, so the same map converts anyone's estimate.
@@ -49,6 +49,7 @@ interpolation of 38 planes.
 Units: angstrom, Hz, pN, meV. Arrays are indexed [y, x, z], like the file.
 """
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,7 +57,8 @@ import numpy as np
 from scipy.ndimage import uniform_filter
 from scipy.spatial import cKDTree
 
-from pes import MEV_PER_NM_A2, PN_PER_NM_A, Conversion, Sensor, sader_jarvis_matrices
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pes import MEV_PER_NM_A2, PN_PER_NM_A, Sensor, conversion_matrices, sader_jarvis_matrices  # noqa: E402
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 DATA_PATH = PROJECT_DIR / "data" / "zenodo_25105350" / "CoPc_Current_FrequencyShift_clean.h5"
@@ -84,20 +86,6 @@ def corner_mask(shape, side=CORNER):
     mask = np.zeros(shape, dtype=bool)
     mask[:side, :side] = mask[:side, -side:] = mask[-side:, :side] = mask[-side:, -side:] = True
     return mask
-
-
-def conversion_matrices(sensor, z_top, n_basis=40, smoothing=1e-6):
-    """The fixed linear conversion for one height range.
-
-    Returns (heights, to_energy, to_force, to_shift): with df given at `heights`,
-    energy (meV) = to_energy @ df, force (pN) = to_force @ df, and to_shift @ df is the
-    frequency shift the solution predicts, for checking that it reproduces its input.
-    `smoothing` is relative; the result does not depend on it (check_reference.py, part 2).
-    """
-    conv = Conversion(sensor, z_top, n_basis=n_basis)
-    scale = np.trace(conv.K.T @ conv.K) / np.trace(conv._penalty)
-    solve = conv.operator(np.ones(len(conv.z_eval)), smoothing * scale)
-    return conv.z_eval, conv.energy_matrix(conv.z_eval) @ solve, conv.force_matrix(conv.z_eval) @ solve, conv.K @ solve
 
 
 def sample_heights(volume, z, heights):
@@ -136,8 +124,12 @@ class Reference:
         smoothed = uniform_filter(df_raw, size=(KERNEL, KERNEL, 1), mode="nearest")
         df = np.where(z > SMOOTH_ABOVE, smoothed, df_raw)
         corners = corner_mask(df_raw.shape[:2])
-        substrate_df = df_raw[corners].mean(axis=0)
-        substrate_df_full = sample_heights(volume[corners].astype(float).mean(axis=0), z_file, z_sub)
+        # the substrate curve is the corner mean of the reference's own values: the rule every estimate is held to
+        substrate_df = df[corners].mean(axis=0)
+        full = sample_heights(volume, z_file, z_sub).astype(float)
+        full = np.where(z_sub > SMOOTH_ABOVE, uniform_filter(full, size=(KERNEL, KERNEL, 1), mode="nearest"), full)
+        substrate_df_full = full[corners].mean(axis=0)
+        del full
         energy = (df - substrate_df) @ to_energy.T
         noise_corners = corner_mask(df_raw.shape[:2], 15)  # the squares the file's own noise figure was taken from
         pixel_noise = np.sqrt(np.mean((df_raw - smoothed)[noise_corners] ** 2, axis=0))
@@ -246,11 +238,16 @@ class Reference:
         error = self.molecule_energy(df_hat, substrate_df) - self.energy
         mol = self.molecule_mask
         iy, ix = self.site(*self.meta["deepest_site"])
+        offset = float(np.mean(error[mol][:, 0]))   # the part common to every position: an error of the substrate curve
         out = dict(rms_closest_plane_mev=_rms(error[mol][:, 0]), rms_below_3a_mev=_rms(error[mol][:, self.z <= 3.0]),
                    rms_frame_closest_plane_mev=_rms(error[:, :, 0]), max_abs_closest_plane_mev=float(np.max(np.abs(error[mol][:, 0]))),
-                   deepest_site_error_mev=float(error[iy, ix, 0]))
+                   deepest_site_error_mev=float(error[iy, ix, 0]), offset_mev=offset, rms_contrast_mev=_rms(error[mol][:, 0] - offset))
         if energy_std is not None:
-            out["coverage_95"] = float(np.mean(np.abs(error[mol]) <= 1.96 * np.asarray(energy_std, dtype=float)[mol]))
+            energy_std = np.asarray(energy_std, dtype=float)
+            if energy_std.ndim == 2:   # given for the closest plane only
+                out["coverage_95"] = float(np.mean(np.abs(error[mol][:, 0]) <= 1.96 * energy_std[mol]))
+            else:
+                out["coverage_95"] = float(np.mean(np.abs(error[mol]) <= 1.96 * energy_std[mol]))
         return out
 
     def score_substrate(self, substrate_df_full_hat):

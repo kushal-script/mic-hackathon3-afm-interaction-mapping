@@ -2,8 +2,9 @@
 
 TipVoxel's own reader fetches a few compressed values from disk on every lookup, and its
 dynamics model looks up the map dozens of times per call. Here both volumes are read once
-(about 1 GB of RAM) and TipVoxel's own reader, dynamics and Simulator code then run unchanged
-on the in-memory arrays, so readings are identical; only the source of the numbers differs.
+(about 1 GB of RAM, shared by every simulator opened on the same file) and TipVoxel's own
+reader, dynamics and Simulator code then run unchanged on the in-memory arrays, so readings
+are identical; only the source of the numbers differs.
 
     from fast_reader import FastSimulator
     with FastSimulator() as sim:          # same API as TipVoxel_API.Simulator
@@ -12,6 +13,7 @@ on the in-memory arrays, so readings are identical; only the source of the numbe
 
 `python -I ps35/check_fast_reader.py` verifies the equivalence and reports the speed-up.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -24,6 +26,9 @@ if str(TIPVOXEL_DIR) not in sys.path:
 
 import TipVoxel_API  # noqa: E402
 from TipVoxel_1_1 import CHANNELS, CleanDataReader  # noqa: E402
+
+
+_VOLUME_CACHE = {}  # (path, modification time) -> {channel: read-only array}
 
 
 class _MemoryFile:
@@ -57,7 +62,14 @@ class MemoryReader(CleanDataReader):
     def __enter__(self):
         super().__enter__()
         try:
-            volumes = {name: self.h5[name][...] for name in CHANNELS}
+            key = (str(self.path), os.path.getmtime(self.path))
+            volumes = _VOLUME_CACHE.get(key)
+            if volumes is None:
+                volumes = {name: self.h5[name][...] for name in CHANNELS}
+                for volume in volumes.values():
+                    volume.setflags(write=False)  # shared between simulators, so read-only
+                _VOLUME_CACHE.clear()             # keep one file in memory at a time
+                _VOLUME_CACHE[key] = volumes
         except BaseException:
             self.__exit__()
             raise

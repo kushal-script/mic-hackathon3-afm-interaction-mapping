@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+._*
+vendor/
+data/zenodo_25105350/
+data/twins/
+data/derived/
+*.h5
+*.npz

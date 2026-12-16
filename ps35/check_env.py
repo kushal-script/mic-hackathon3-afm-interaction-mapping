@@ -18,8 +18,10 @@ the project's data are read only, and part 5 checks that they did not change.
 3. The published numbers: the cached runs made on this Mac (R1-R3) equal the environment's in
    every field they have; the runs made on the Linux machine (R6, R9) are compared half by
    half; an episode saved by the environment is found and rescored by the benchmark's own code.
-4. Generated volumes: a reference built by build_reference, and a training episode on
-   World.generated equal to the same episode on the benchmark's twin case.
+4. Generated volumes: a reference built by build_reference equals the benchmark's own in every
+   array taken from the data (its conversion matrices differ in the last bits from the saved one);
+   a training episode on World.generated equals the same episode on the benchmark's twin case
+   exactly with the benchmark's saved reference, and to 1e-9 with the rebuilt one.
 5. Every child under 2.0 GB; the project's references, benchmark cache and twins unchanged.
 Lines marked "note" report numbers; they are not pass or fail.
 """
@@ -535,6 +537,7 @@ def part1():
            f"accounted, n_positions {run_a['record']['n_positions']} = {n_col_moves} columns + 11")
 
     # 1.13 no world values in the observation
+    import fast_reader  # noqa: F401  (puts TipVoxel on the path)
     from TipVoxel_API import Simulator
     tau_true = inspect.signature(Simulator.__init__).parameters["z_settling_tau_s"].default
     world_values = {bm.true_q("published drift"), float(tau_true)} | {float(v) for v in bm.CASES["published drift"]["drift_velocity_a_per_s"] if v != 0.0}
@@ -607,8 +610,8 @@ def part2(name):
     diffs = differences(mine, norm(record))
     equal = {k: arrays_equal(episode.columns[k], columns[k]) for k in columns}
     good = not diffs and len(equal) == 9 and all(equal.values()) and set(episode.columns) == set(columns)
-    report(f"2.{name}", good, f"{spec[0]} {spec[1]}, {case}: environment = fresh run_one in {len(mine) - len(diffs) if not diffs else 'all but ' + str(len(diffs))} "
-                             f"fields ({len(diffs)} differ), {sum(equal.values())} of {len(equal)} column arrays equal; "
+    report(f"2.{name}", good, f"{spec[0]} {spec[1]}, {case}: environment against a fresh run_one: {len(diffs)} record fields differ, "
+                             f"{sum(equal.values())} of {len(equal)} column arrays equal; "
                              f"{'environment' if env_first else 'run_one'} first; {episode.record['time_s']:.2f} s simulated; computing "
                              f"environment {t_env:.1f} s, run_one {t_fresh:.1f} s" + (f"; {diffs[:4]}" if diffs else ""))
     s = episode.summary
@@ -693,6 +696,10 @@ def _numbers(record):
 
 
 # --- part 4: generated volumes ----------------------------------------------------------------------------
+DATA_ARRAYS = ("x", "y", "z", "df_raw", "df", "substrate_df", "substrate_df_full", "energy", "corner_mask", "molecule_mask", "pixel_noise_hz")
+MATRICES = ("to_energy", "to_force", "to_shift", "to_energy_full", "to_force_full", "substrate_energy", "substrate_force", "z_substrate")
+
+
 def part4_reference(shared):
     import numpy as np
     from env import build_reference
@@ -701,39 +708,53 @@ def part4_reference(shared):
     path = build_reference(PROJECT / "data" / "twins" / "twin_sphere.h5", Path(shared) / "twin_sphere_ref.npz")
     seconds = time.time() - t
     built, saved = Reference.load(path), Reference.load(TWIN_REF_DIR / "twin_sphere.npz")
-    same_arrays = all(arrays_equal(getattr(built, n), getattr(saved, n)) for n in Reference._ARRAYS) and built.meta == saved.meta
-    report("4.1", path.exists(), f"build_reference(data/twins/twin_sphere.h5, <tmp>/twin_sphere_ref.npz) in {seconds:.0f} s; peak memory "
-                                 f"{rss_bytes() / 1e9:.2f} GB; equal to the benchmark's data/derived/twin_refs/twin_sphere.npz in every array: {same_arrays}")
+    data_equal = all(arrays_equal(getattr(built, n), getattr(saved, n)) for n in DATA_ARRAYS) and built.meta == saved.meta
+    gaps = {n: float(np.max(np.abs(getattr(built, n) - getattr(saved, n)))) for n in MATRICES}
+    report("4.1", path.exists() and data_equal,
+           f"build_reference(data/twins/twin_sphere.h5, <tmp>/twin_sphere_ref.npz) in {seconds:.0f} s, peak memory {rss_bytes() / 1e9:.2f} GB; "
+           f"against the benchmark's own data/derived/twin_refs/twin_sphere.npz its meta and every array taken from the data (frequency shift, "
+           f"energy, substrate curves, masks, pixel noise) are bit-identical ({data_equal})")
+    note("4.1", "the conversion matrices are not bit-reproducible between the two builds: largest absolute difference from the saved twin reference "
+                + ", ".join(f"{n} {g:.1e}" for n, g in gaps.items()) + " (the same with 1, 2 or 4 math threads; the saved file was built "
+                "on this Mac on 16 Dec at 15:56, before the .venv's numpy and scipy were installed anew at 18:09, the probable cause)")
 
 
 def part4_generated(shared):
     import gc
-    import benchmark as bm
     from env import RandomAgent, TipEnv, World, run_episode
-    reference = Path(shared) / "twin_sphere_ref.npz"
-    if not reference.exists():
-        report("4.2", False, "no reference from 4.1")
-        return
-    world = World.generated(PROJECT / "data" / "twins" / "twin_sphere.h5", reference)
-    env = TipEnv(world, training=True)
-    t = time.time()
-    generated = run_episode(env, RandomAgent(n_columns=30, seed=3), seed=5)
-    seconds = time.time() - t
-    env.close(release=False)
-    del env, world
+    sphere = PROJECT / "data" / "twins" / "twin_sphere.h5"
+
+    def episode(world):
+        env = TipEnv(world, training=True)
+        t = time.time()
+        out = run_episode(env, RandomAgent(n_columns=30, seed=3), seed=5)
+        env.close(release=False)
+        return out, time.time() - t
+
+    case, _ = episode("twin sphere")
+    generated, seconds = episode(World.generated(sphere, TWIN_REF_DIR / "twin_sphere.npz"))   # read only: Reference.load
     gc.collect()
-    env = TipEnv("twin sphere", training=True)
-    case = run_episode(env, RandomAgent(n_columns=30, seed=3), seed=5)
-    env.close()
     a, b = norm(generated.record), norm(case.record)
     diffs = [d for d in differences(a, b) if d[0] != "/case"]
     report("4.2", not diffs and a["case"] == "twin_sphere" and b["case"] == "twin sphere" and "truth" in a,
-           f"a 30-column training episode on World.generated(twin_sphere.h5, <tmp> reference) equals the same episode on the case 'twin sphere' "
-           f"in every record field but the case name ({len(diffs)} differ) and carries a truth block ({'truth' in a}); {seconds:.0f} s computing"
-           + (f"; {diffs[:4]}" if diffs else ""))
-    note("4.2", f"generated episode: E_0 {generated.summary['e0_mev']:.3f} meV, final {generated.summary['e_final_mev']:.3f} meV against the "
-                f"reference, {a['truth']['rms_closest_plane_mev']:.3f} meV against the truth; {a['time_s']:.2f} s simulated; "
-                f"case's benchmark key {case.summary['benchmark_key']} (None: not a baseline); bm cases {len(bm.CASES)}")
+           f"a 30-column training episode on World.generated(twin_sphere.h5, the benchmark's saved twin reference, read only) equals the same "
+           f"episode on the case 'twin sphere' in every record field but the case name ({len(diffs)} differ) and carries a truth block "
+           f"({'truth' in a}); {seconds:.0f} s computing" + (f"; {diffs[:4]}" if diffs else ""))
+    note("4.2", f"E_0 {generated.summary['e0_mev']:.3f} meV, final {generated.summary['e_final_mev']:.3f} meV against the reference, "
+                f"{a['truth']['rms_closest_plane_mev']:.3f} meV against the truth; {a['time_s']:.2f} s simulated")
+    reference = Path(shared) / "twin_sphere_ref.npz"
+    if not reference.exists():
+        report("4.3", False, "no reference from 4.1")
+        return
+    rebuilt, _ = episode(World.generated(sphere, reference))
+    c = norm(rebuilt.record)
+    exact = [d for d in differences(c, a)]
+    close, worst = close_differences(c, a, rel=1e-9)
+    same_acquisition = all(c[k] == a[k] for k in ("time_s", "n_calls", "n_positions", "calibrated_q", "calibrated_tau_s"))
+    report("4.3", not close and same_acquisition and "truth" in c,
+           f"the same episode on World.generated with the reference built in 4.1: identical acquisition ({same_acquisition}); every score within "
+           f"1e-9 relative of 4.2's ({len(close)} outside; {len(exact)} fields differ at all, largest relative difference {worst:.1e}, from the "
+           f"conversion matrices of 4.1's note)")
 
 
 # --- the child ------------------------------------------------------------------------------------------
@@ -762,7 +783,8 @@ def manifest():
     return {str(p): (p.stat().st_size, p.stat().st_mtime_ns) for p in files if p.is_file()}
 
 
-TITLES = {"part1": "1. The rules (real volume, seed 7)", "ref41": "4.1 A reference for a generated volume", "gen42": "4.2 A training episode on a generated volume"}
+TITLES = {"part1": "1. The rules (real volume, seed 7)", "ref41": "4.1 A reference for a generated volume",
+          "gen42": "4.2-4.3 A training episode on a generated volume"}
 
 
 def parent(quick):

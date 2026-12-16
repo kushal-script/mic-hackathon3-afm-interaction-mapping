@@ -119,6 +119,35 @@ def run_one(case, spec, seed=1, cache_dir=CACHE_DIR):
                   df=ref.score_frequency_shift(estimate.df, std_hat=estimate.std, measured_xy=estimate.measured_xy),
                   energy=ref.score_energy(estimate.df, substrate_df=estimate.substrate_df))
     path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path.with_suffix(".npz"), **policy.last_columns)
+    path.write_text(json.dumps(record, indent=1))
+    return record
+
+
+def rescore(case, spec, seed=1, cache_dir=CACHE_DIR):
+    """Score a cached run again from its saved columns with the present estimate code. No simulator.
+
+    For a change to how columns are combined (a policy's `estimate`), not to how they are
+    measured: the acquisition, its times and its calibration are taken from the saved run.
+    Returns the updated record, or None if the run or its columns are not saved."""
+    from types import SimpleNamespace
+    path = Path(cache_dir) / f"{run_key(case, spec, seed)}.json"
+    columns = path.with_suffix(".npz")
+    if not (path.exists() and columns.exists()):
+        return None
+    record, saved = json.loads(path.read_text()), dict(np.load(columns))
+    ref = reference()
+    lattice = Lattice(ref.x, ref.y, ref.z, ref.corner_mask)
+    policy = make_policy(spec)
+    policy.extra_curves, policy.extra_stds = list(saved["extra_curves"]), list(saved["extra_stds"])
+    f0, stiffness, amplitude = saved["sensor"]
+    instrument = SimpleNamespace(f0_hz=float(f0), stiffness_n_per_m=float(stiffness), amplitude_pm=float(amplitude))
+    t0 = time.time()
+    df, std, substrate, energy_std, info = policy.estimate(instrument, saved["xs"], saved["ys"], saved["values"], saved["stds"], lattice, list(saved["corner_curves"]))
+    measured = saved["measured_xy"]
+    record.update(info=info, rescore_compute_s=time.time() - t0,
+                  df=ref.score_frequency_shift(df, std_hat=std, measured_xy=measured),
+                  energy=ref.score_energy(df, energy_std=energy_std, substrate_df=substrate))
     path.write_text(json.dumps(record, indent=1))
     return record
 

@@ -101,6 +101,22 @@ report(m_f["rms_hz"] < 0.75 * s_f["rms_hz"] and m_e["rms_closest_plane_mev"] < 0
        f"{m_e['rms_closest_plane_mev']:.1f} meV (offset {m_e['offset_mev']:+.1f}, contrast {m_e['rms_contrast_mev']:.1f})")
 report(0.93 <= m_f["coverage_95"] <= 0.995 and 0.85 <= m_e["coverage_95"] <= 1.0,
        f"the model's error bars cover {m_f['coverage_95']:.0%} of the stored values (accept 93-99.5%) and {m_e['coverage_95']:.0%} of the energies (accept 85% or more)")
+# the case that failed on 16 Dec: a 1 A grid, too coarse below about 1 A, where the model used to discard structure finer than the grid
+coarse = axes[1]
+idx1 = [int(np.argmin(np.abs(ref.x - v))) for v in coarse]
+sigma1 = np.interp(z, [0, 1, 3, 5, 10], [0.041, 0.037, 0.036, 0.031, 0.031])   # 0.5 s columns, top share 0.25, as measured in the runs
+samples1 = ref.df_raw[np.ix_(idx1, idx1)] + sigma1 * rng.standard_normal((len(idx1), len(idx1), len(z)))
+stds1 = np.broadcast_to(sigma1, samples1.shape)
+measured1 = np.array([(a, b) for b in ref.y[idx1] for a in ref.x[idx1]])
+s1_df, s1_std = lattice_estimate(ref.x[idx1], ref.y[idx1], samples1, stds1, lattice)
+m1 = estimate_volume(ref.x[idx1], ref.y[idx1], samples1, stds1, ref.x, ref.y, z, ref.corner_mask, ref.to_energy[0], 1.0)
+s1f, m1f = ref.score_frequency_shift(s1_df, measured_xy=measured1), ref.score_frequency_shift(m1[0], std_hat=m1[1], measured_xy=measured1)
+s1e, m1e = ref.score_energy(s1_df), ref.score_energy(m1[0], substrate_df=m1[2])
+low1 = lambda s: s["rms_by_tier_hz"]["0-1 A"]  # noqa: E731
+report(m1f["rms_hz"] < s1f["rms_hz"] and low1(m1f) <= 1.05 * low1(s1f) and m1e["rms_closest_plane_mev"] < 0.5 * s1e["rms_closest_plane_mev"],
+       f"on a 1 A grid (too coarse below about 1 A): interpolation {s1f['rms_hz']:.3f} Hz ({low1(s1f):.3f} below 1 A) and {s1e['rms_closest_plane_mev']:.1f} meV; "
+       f"the model {m1f['rms_hz']:.3f} Hz ({low1(m1f):.3f} below 1 A) and {m1e['rms_closest_plane_mev']:.1f} meV, recovering {m1[4]['fine_share']['0']:.0%} of the "
+       f"scatter at the closest plane as structure finer than the grid")
 found = info["too_coarse_below"]
 report(1.0 <= found["2"] <= 3.0 and 0.5 <= found["1"] <= 2.0 and found["0.5"] <= 0.5,
        f"from the columns alone: a 2 A grid is too coarse below {found['2']:.1f} A (check table: 2), a 1 A grid below {found['1']:.1f} A (check table: 1), "

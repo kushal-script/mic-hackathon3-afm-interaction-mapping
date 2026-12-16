@@ -229,6 +229,47 @@ class SurfaceStack:
         return self.values - np.stack([layer.at_samples() for layer in self.layers], axis=2)
 
 
+def fine_structure(stack, x, y, z, upper_fraction=0.5):
+    """The part of the model's scatter that is real structure finer than the grid, recovered near the columns. [y, x, z].
+
+    Why. The smooth field cannot follow structure finer than the grid, so near the surface on a
+    coarse grid the fit puts much of it in the scatter (`white`: on a 1 A grid at the closest
+    plane about 0.19 Hz, against 0.03-0.06 Hz of column noise). Discarding it everywhere loses
+    information exactly where it is best known: a position 0.1 A from a measured column shares
+    most of that column's fine structure. Plain interpolation keeps it, which is why it beat the
+    model on the 1 A grid below 1 A (16 Dec benchmark, 0.074 against 0.091 Hz).
+
+    How. A residual (column minus smooth field) is structure finer than the grid, plus scatter
+    that no neighbour shares (the volume's own pixel noise, or a real instrument's repeatability),
+    plus measurement noise. High up the field is fully resolved, so the scatter left there is the
+    second kind alone: its median over the upper heights is taken as its level at every height
+    (`floor`). The expected structure in a residual is then the share (white - floor) / (white +
+    noise) of it, and that share of the residuals is interpolated across the surface with a cubic
+    spline, which reproduces it at the columns and lets it fade between them.
+
+    Measured offline on the stored volume with column noise (16 Dec): on a 1 A grid the frequency
+    shift error falls from 0.058 to 0.050 Hz (0.5 s columns) and from 0.056 to 0.048 Hz (1 s),
+    below interpolation's 0.056 and 0.052, with the energy unchanged; on a 0.5 A grid it gains
+    little, as it should. Recovering the whole residual instead, without the floor, gains as much
+    in frequency shift but raises the energy error by 40-90%, because it adds back the scatter
+    high up, which the energy weights most and which no position shares with its neighbours.
+    The error bars are left as they are (smooth field's variance plus the whole white part): the
+    recovered part is not taken off them, so they stay on the wide side near the columns.
+    """
+    from scipy.interpolate import RectBivariateSpline
+    z = np.asarray(z, dtype=float)
+    upper = z >= upper_fraction * float(np.max(z))
+    floor = float(np.median(stack.white[upper])) if upper.any() else 0.0
+    share = np.maximum(stack.white - floor, 0.0) / np.maximum(stack.white + stack.noise_var, 1e-30)
+    residuals = stack.residuals()
+    lx, ly = np.clip(np.asarray(x, dtype=float), stack.xs[0], stack.xs[-1]), np.clip(np.asarray(y, dtype=float), stack.ys[0], stack.ys[-1])
+    kx, ky = min(3, len(stack.xs) - 1), min(3, len(stack.ys) - 1)
+    out = np.zeros((len(ly), len(lx), len(z)))
+    for k in np.nonzero(share > 0.0)[0]:
+        out[:, :, k] = RectBivariateSpline(stack.ys, stack.xs, share[k] * residuals[:, :, k], kx=kx, ky=ky)(ly, lx)
+    return out, share, floor
+
+
 def height_correlation(residuals):
     """Correlation between heights of what the model calls noise, estimated across positions. [z, z]."""
     flat = residuals.reshape(-1, residuals.shape[-1])

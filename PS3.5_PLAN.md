@@ -157,7 +157,7 @@ What the table says:
 - Equation (1) is exact without noise and useless with it.
 - Equation (2) reaches the file's 0.04 Hz in about 0.35 s in the standard case, 0.5 s with the simulator's Q, 0.7 s with the noisiest reported sensor, and 0.13 s (the fastest possible descent) in the quiet case. The repulsive-lobe column gives the same numbers as the centre.
 - Read at face value, the PLL lags. The lag falls below 0.04 Hz only after about 1.5 s at Q = 10,000 and about 4 s at Q = 3,000, because in this simulator the lag is proportional to 1/Q.
-- So the gain from part A is about 4 times in the standard case, about 8 times with the simulator's default Q, about 2 times for the noisiest sensor and about 12 times for the quiet one. These ignore the noise of the face-value readout itself, so they are lower bounds.
+- So the gain from part A is about 4 times in the standard case, about 8 times with the simulator's default Q, about 2 times for the noisiest sensor and about 12 times for the quiet one. These ignore the noise of the face-value readout itself, so they are lower bounds. *Measured 16 Dec (section 7, robustness sweep point 3):* against a well-tuned step and wait, not a face-value PLL, the benchmark gives 3.2 / 2.8 / 2.0 / 3.9 times in frequency shift at Q 10,000 / Q 3,000 / noisy / quiet sensor.
 - The fit's 95% error bars contain the true value 91-97% of the time.
 
 **Which noise level is realistic.** No paper by this group, and nothing in the GXSM controller source we could read, states the detection bandwidth, the pixel time, or the frequency-shift noise. Two readings of the file's 0.04 Hz both fit the published numbers:
@@ -201,7 +201,7 @@ Results, for drift from zero to 5 × 10⁻³ Å/s (the published figure is 30 pm
 | True drift (Å/s) | Velocity error after 45 s (Å/s) | Columns below 3 Å, with / without correction (Hz) | Pass at 0.5 Å, with / without (Hz) |
 |---|---|---|---|
 | 0 | 4 × 10⁻⁵; no correction switched on | 0.045 / 0.043 | 0.054 / 0.059 |
-| 8 × 10⁻⁵ (published) | 5 × 10⁻⁵ | not run: the effect is below the noise within 45 s | |
+| 8 × 10⁻⁵ (published) | 5 × 10⁻⁵ | not run here: the effect is below the noise within 45 s; on the benchmark see section 7, robustness sweep point 6 | |
 | 1 × 10⁻³ | 4 × 10⁻⁵ | 0.054 / 0.090 | 0.058 / 0.125 |
 | 2 × 10⁻³ | 3 × 10⁻⁵ | 0.046 / 0.166 | 0.054 / 0.228 |
 | 5 × 10⁻³ | 5 × 10⁻⁵ | 0.045 / 0.883 | 0.045 / 1.315 |
@@ -212,8 +212,8 @@ Limits, stated plainly:
 - It needs tunneling current with lateral structure, so a conducting sample and a patch within about 2 Å of the closest plane.
 - Drift is modelled as a constant velocity, which is exactly what the simulator does and only roughly what a real instrument does.
 - The first check must come before the tip has drifted 0.5 Å from the reference. Validated up to 5 × 10⁻³ Å/s; the 0.1-0.5 Å/s used in the simulator's one-second demos is beyond it.
-- At the published drift a run must last longer than about 40 s before the drift is even detectable, and at that size it hardly matters. The correction earns its 5.4 s plus 1.6 s per check only in long runs or under fast drift, so the strategies decide when to use it.
-- The simulator refuses any command whose drifted position leaves the stored volume. A refused command is pulled back inside and repeated, so a run never stops. Upward drift puts the closest plane out of reach for good (the command range is fixed); columns and passes report the heights they actually reached.
+- At the published drift a run must last longer than about 40 s before the drift is even detectable. On the benchmark (section 7, robustness sweep point 6) it does not matter for the 163 s headline run. It does matter in runs of 4 minutes and more once part of it is vertical: step and wait at 2,019 s reads 0.111 Hz untracked against 0.047 tracked, or 0.057 if all 30 pm/h is lateral. The correction earns its 5.4 s plus 1.6 s per check only in long runs or under fast drift, so the strategies decide when to use it.
+- The simulator refuses any command whose drifted position leaves the stored volume. A refused command is pulled back inside and repeated, so a run never stops. Upward drift puts the closest plane out of reach for good (the command range is fixed); columns and passes report the heights they actually reached. At 60× drift on the benchmark this placed the corner columns measured last as much as 10.5 Å from where they were asked.
 - The refusal message contains the true drifted position. We use it only to pull that one command back inside. It is never fed to the drift estimate, for the same reason we call `reset` once.
 
 **The loopholes we will not use.** Without noise, shrinking the dwell makes the whole volume almost free, and `reset` hands out true values for nothing. We report every result under the noise model, call `reset` once, and tell the organizers on day one.
@@ -275,7 +275,14 @@ Compared with a uniform 0.5 Å grid of full columns, the table needs about four 
 - **Main figure.** Error of the molecule-specific energy over the molecule (the apex PES once piece 9 can be scored), in meV, against simulated acquisition time for four methods: step-and-wait on a dense raster, step-and-wait on a sparse grid, fitted descents on a uniform grid, and fitted descents with height tiers and the active loop. We also report the number of measurements. For accuracy the comparison point is the organizers' 2024 pipeline on the full volume; for time it is the real experiment, about 19 hours for 38 planes at their stated image time.
 - **Calibration.** The share of reference values inside our 95% intervals should be close to 95%.
 - **Decomposition.** Scored only on synthetic volumes. The tail-free twins obey the split's premise by construction, and even on them Gate 3 as written is not met (section 7, apex-tail test point 6). With an apex tail the split is biased shallow (point 1), and a twin in the real regime has not been built (point 9). How the decomposition is scored depends on the piece 9 redesign.
-- **Robustness.** Drift of 30 pm per hour and up to sixty times larger (done at the instrument level, see part A; to be repeated on the full benchmark), Q of 3,000 and 10,000, different PLL gains, and sensor noise of 5.5, 22 and 62 fm/√Hz.
+- **Robustness.** Done 16 Dec on the benchmark's 1 Å grid (the lateral model also at 0.5 Å), with three seeds and one factor varied at a time:
+  - Q of 3,000 and 10,000;
+  - PLL gains halved and doubled;
+  - sensor noise of 5.5, 22 and 62 fm/√Hz;
+  - drift of 30 pm per hour (24 pm/h along +y and 18 pm/h down) and 60 times that, in that one direction only, with and without tracking, plus 30 pm/h along +y only, without tracking;
+  - the three generated volumes, which carry no pixel noise.
+
+  See section 7, "What the robustness sweep showed".
 
 ## 7. Build plan
 
@@ -298,7 +305,56 @@ Written 15 Dec at 23:40 IST. Submission closes 18 Dec at 10:29 IST; we submit at
 | `benchmark.py`, `benchmark_figure.py` (piece 6) | runs any policy under the same rules, scores it, caches every run, compares methods at equal error on the same grid, draws the figures | `check_benchmark.py`: all checks passed. 67 runs in three noise cases (16.7 hours of acquisition, 170 minutes of computing); figures in `figures/` |
 | `lateral_model.py`, `strategies.ModelledColumns` (piece 7) | columns combined by a Gaussian process across the surface at every height, plus the fine structure the grid cannot resolve recovered near the columns; grid tiers found from the columns alone | `check_lateral_model.py`: all checks passed (16 Dec). Energy below interpolation at equal time in 14 of 14 runs, both quantities in 13 of 14; below the organizers' 5.8 meV from 163 s (2.4 meV) |
 | `twin.py` (piece 8), `data/twins/` | synthetic twins of the CoPc volume from an analytic substrate, tip body, apex and apex dipole, written exactly like the real file, with every part's true energy, force and frequency shift stored beside it; `twin_sphere` (the plan's fit form) and `twin_pyramid` (a blunt-ridge pyramid with a dipole, the Gate 3 target) | `check_twin.py`: all checks passed (16 Dec, 39 lines, 33 s, 1.7 GB). Loads in TipVoxel, `FastSimulator` and `Instrument`; frequency shift matches `pes` to 4 × 10⁻⁷ of the column; potential to frequency shift and back within 4 × 10⁻⁶ (done when: 1%), molecule-specific energy to 0.002 meV, at 40 and 60 pm; regenerated columns bit-identical; `Reference.build` on the pyramid twin matches its truth to 0.08 meV |
+| `benchmark.py --suite robustness`, `benchmark_figure.make_robustness_figure` (robustness sweep) | 11 new cases including the three generated volumes, three seeds, per-variant comparison at equal error, drift tracking in the benchmark | `check_benchmark.py`: all checks passed on the final code; 804 runs, every result copied back and checked by sha256 |
 | `study_apex_tail.py`, `data/twins/twin_pyramid_tail.*` (apex-tail test) | the plan's split on twins whose apex keeps a fraction α of its r⁻⁶ tail, on the real volume, and a null calibration of the bands and tail diagnostics on tail-free twins (`--part all`, `real`, `null`) | Three reviews of the study before its final fix (physics, statistics, reproduction). The reproduction review's own code matched the noise-free twin errors, the placement and the real plain and tail-term fits to the printed digit; the other two re-ran the study's own code. R5 and the null calibration were added after the reviews: the null run matches the statistics reviewer's per-seed values, and R5 reproduces the physics reviewer's CO fits. Rerun locally (16 Dec, 17:13-17:34): `check_locate_molecule.py` passes, and the real and null parts match the final logs line for line and their saved results in all 2,153 and 2,612 values. The twin sweep is run B's, re-reported from its saved results. Figures `figures/apex_tail_study.png`, `figures/apex_tail_real.png` |
+
+**What the robustness sweep showed.** 16 Dec. For the summary. `benchmark.py --suite robustness --seeds 1 2 3 --report`; figure `figures/robustness.png`; summary `data/derived/benchmark/robustness_summary.json`.
+
+1. *What was run.* 14 cases, the 3 standard ones plus 11 new, varying one factor at a time:
+   - quiet sensor (5.5 fm/√Hz); PLL gains halved and doubled (both at Q 3,000);
+   - drift of 30 pm/h (24 pm/h along +y and 18 pm/h down) and 60 times that, each with and without tracking, plus 30 pm/h all along +y without tracking (all at Q 10,000); drift was tried in this one direction only;
+   - the three generated volumes (sphere, pyramid, pyramid with the apex tail), each scored against its own reference. They carry no pixel noise and differ only in the tip, so they are closer to one test than three.
+
+   Every case ran 17-23 settings on the 1 Å grid, plus the lateral model on the 0.5 Å grid, with seeds 1, 2 and 3: 804 runs, 753 of them new. The standard suite's 2 Å and 0.5 Å grids for fitted columns and step and wait were not repeated. The runs took about 63 minutes on a 28-core Linux machine, about 3 h 13 min of machine time in all.
+
+   Every result was copied back and checked by sha256. Of the 1,713 files under data/derived, figures, ps35 and data/twins on the Linux machine (18:35 IST), 1,708 are identical to the project's. Four of the other five were redrawn on one side from the same records: robustness_summary.json and robustness.png on this Mac, the two Gate 2 figures by the check on the Linux machine. The fifth is ps35/study_apex_tail.py, which is newer on this Mac and not used by the suite.
+2. *The lateral model stays below the organizers' 5.8 meV near 163 s on every real-volume case with drift tracking or no drift* (8 of 8). It gets 2.2-4.3 meV (means over three seeds):
+
+   | Case | meV near 163 s |
+   |---|---|
+   | simulator default | 2.5 |
+   | published Q | 2.3 |
+   | quiet sensor | 2.2 |
+   | noisy sensor | 4.3 |
+   | PLL gains halved / doubled | 2.5 / 2.4 |
+   | 30 pm/h drift, tracked (178 s) | 2.4 |
+   | 60× drift, tracked (178 s) | 3.0 |
+
+   - **Without tracking, every method fails at 60× drift.** The lateral model gets 31 meV at 173 s (149 meV on the 0.5 Å grid), and fitted 2 s columns reach 5,635 meV. Frequency-shift bars cover 27% at the median setting, and the lateral model's energy bars 5%.
+   - **At 30 pm/h, tracking does not help this 163 s run.** Untracked it gets 2.5 meV at 164 s (2.4 with the drift all lateral), against 2.4 at 178 s tracked.
+3. *Gate 2 holds wherever it can be measured.* Fitted columns against step and wait at equal error on the same grid, best against best, with step and wait at whichever wait serves it better:
+   - frequency shift: 2.0-3.9 times (median 3.1) over the 11 cases with tracking or no drift;
+   - energy: 1.8-4.9 times (median 2.4) over 10 cases. The top is published Q. 60× drift (4.9 as measured, 3.8 without its misplaced corner columns) is left out as frame-limited (point 6).
+
+   **Margins.** Every single equal-error match, in every pairing, is above 1. The lowest are 1.27 in frequency shift and 1.11 in energy, both plain against plain with the noisy sensor (best against best: 1.32 and 1.51). The ends of the frequency-shift range are the two sensor cases (noisy 2.0, quiet 3.9), where only the fitted methods see the sensor (point 7). At equal time, plain fitted 2 s columns are worse than step and wait in two cases (fast PLL 0.82, noisy sensor 0.85). The stricter "never beaten in both time and error" breaks once, in energy with the noisy sensor.
+
+   **The lateral model against step and wait.** Frequency shift 3.4-7.4 times (median 5.5). In energy, no step-and-wait run reaches the lateral model's error in the 7 real-volume cases with tracking or no drift other than the noisy sensor. Where it does (noisy sensor and the generated volumes), the lateral model is 5.4-9.3 times faster.
+4. *The lateral model against fitted columns.* It holds in 10 of 11 cases for frequency shift and 9 of 11 for energy. In each break the run beaten is its 0.5 Å run (noisy sensor; sphere and pyramid generated volumes). At equal time fitted columns' energy error is 1.5-2.2 times the lateral model's (median per case).
+5. *Piece 7 holds on the real volume, not on the generated ones.*
+   - **Against their own pipeline.** On the generated volumes the lateral model is not below the pipeline (2.8-3.4 against 1.6-2.0 meV), whose baseline is easier there because those volumes carry no pixel noise.
+   - **Given more time.** It is not the most accurate method either. Its best run on each (2.9, 3.0 and 2.1 meV) is beaten by weighted step and wait at 2,019 s (1.8-1.9 meV, the best run of all on each), and on the sphere and pyramid also by weighted fitted 2 s columns (2.4 meV at 871 s).
+   - **The cause is an offset.** The lateral model's energy error carries a positive offset in 98 of 99 runs (mean +1.45 meV on the real volume, +2.53 on the generated ones). It comes from its substrate curve: +2.2 and +3.0 meV on seeds 2 and 3, partly cancelled by −0.9 meV from the frequency shift. On the generated volumes the offset is the larger part of the error. On the real volume the contrast error is larger.
+   - **A possible fix, not made.** Taking the substrate curve from the 36 extra corner columns alone would, on average over the seed-2 and seed-3 runs, bring the error from 2.66 to 1.67 meV on the generated volumes and from 2.49 to 2.19 on the real one. It makes some runs worse (simulator default, seed 3: 2.62 to 3.26), and on the real volume the gain is within the seed spread. It belongs in `lateral_model.py`, needs a rescore of the 99 lateral-model runs, and has not been made.
+6. *Drift.* The 30 pm/h vector we assumed has 18 pm/h of vertical drift, and that part drives the run report's "even 30 pm/h needs tracking", in runs of 4 minutes and more. With 30 pm/h all along +y and no tracking, step and wait's longest run (2,019 s) reads 0.057 Hz, against 0.047 tracked and 0.111 for the full vector untracked. The 60× drift energy gain of 4.9 times is limited by the simulator's frame: the corner columns measured last end up as much as 10.5 Å from where they were asked. Without them it is 3.8 times.
+7. *What some cases cannot show.* Changing the PLL gains moves the fitted methods by a median of 0.024 meV (at most 1.14 meV, one fitted 0.25 s run); only step and wait feels the loop. Step and wait reads thermal noise only in our noise model, so the sensor cases cannot test it: its runs there equal the simulator default's. Every gain therefore leans towards step and wait, most with the noisy sensor.
+8. *Error bars.* Frequency-shift 95% bars cover 94-98% at the median run (lowest 86%) in the 11 cases with tracking or no drift. The lateral model's energy bars cover 100% at the median, so they are too wide, and they hide its positive offset (point 5). On the sphere and pyramid generated volumes at 1 Å / 0.5 s they still fall to 87% and 89% (means over three seeds), so they are miscalibrated in both directions.
+9. *Seeds matter on the generated volumes.* There the lateral model's energy near 163 s moved by about 2 meV between seeds (pyramid with tail 4.0 / 1.9 / 2.6 meV). Seed 1's 69% and 76% energy-bar coverage on the sphere and pyramid became 92-98% with seeds 2 and 3. The conclusions above use the means over three seeds, except where point 5 says otherwise.
+10. *Fixed along the way.*
+    - On Linux the worker processes each started 28 math threads; they are now started fresh, with one math thread each.
+    - macOS `._*` files crashed `load_records`; they are now skipped.
+    - The best-against-best staircase changed the Gate 2 energy numbers ("What piece 6 showed").
+    - Six new "published Q" runs had leaked into the standard report; it is now filtered.
+    - `check_benchmark.py` passes on the final code ("RESULT: all checks passed", 42 ok lines, on the Linux machine). Existing run keys are unchanged.
 
 **What the apex-tail test showed.** 16 Dec. For piece 9 and the summary. It replaces point 2 of "What piece 8 showed". Apex values are medians and deepest pixels over reference.npz's molecule mask (below −20 meV).
 
@@ -363,24 +419,24 @@ Written 15 Dec at 23:40 IST. Submission closes 18 Dec at 10:29 IST; we submit at
 
 **What piece 7 showed.** For the summary and for pieces 9 and 10.
 
-1. *The headline.* Fitted columns combined by the lateral model reach 2.4 meV in 163 s on a 1 A grid and 1.9 meV in 969 s on a 0.5 A grid, against the organizers' 5.8 meV with the full volume and the real experiment's 19 hours. At equal time the energy error is half that of interpolated columns (2.3-2.9 against 4.6-5.5 meV) in every run, in all three noise cases.
+1. *The headline.* Fitted columns combined by the lateral model reach 2.4 meV in 163 s on a 1 A grid and 1.9 meV in 969 s on a 0.5 A grid, against the organizers' 5.8 meV with the full volume and the real experiment's 19 hours. At equal time the energy error is half that of interpolated columns (2.3-2.9 against 4.6-5.5 meV) in every run, in all three noise cases. *Robustness sweep, 16 Dec:* over 11 cases and three seeds, fitted columns' energy error at equal time is 1.5-2.2 times the lateral model's (median per case), so "half" holds only at the top of that range. It falls below 1 for the lateral model's 0.5 A run on the sphere and pyramid generated volumes (0.87 and 0.77), and in frequency shift with the noisy sensor (0.91). The lateral model stays below 5.8 meV near 163 s in all 8 real-volume cases with drift tracking or no drift, 2.5 meV with the simulator's defaults as a mean of three seeds (see "What the robustness sweep showed"; it does not hold on the generated volumes, point 5 there).
 2. *First version lost on frequency shift on the 1 A grid* (9 of 14 runs won both quantities). The cause: below about 1 A the 1 A grid is too coarse, the smooth field cannot follow the structure, and the fit put it in the scatter (0.19 Hz at the closest plane, against 0.03-0.06 Hz of column noise) and threw it away even 0.1 A from a measured column. Fixed by `fine_structure`: the share of each residual that is real structure, (white - floor) / (white + noise), with the floor the scatter left high up where the field is resolved, is interpolated back near the columns. Offline on the 1 A grid: 0.058 to 0.050 Hz, energy unchanged. On the simulator: 13 of 14 runs now win both quantities. Recovering the whole residual, without the floor, gained as much in frequency shift but raised the energy error by 40-90%.
 3. *The one run that still loses* (noisy sensor, 0.5 A grid, 0.25 s columns: 0.067 against 0.059 Hz; energy still wins, 4.5 against 5.6 meV) loses in the 1-3 A band to a bias that every column shares: +0.03 Hz at 1.0-1.4 A and -0.03 Hz at 2.0-2.3 A in the standard case, +/-0.055 Hz with the noisy sensor and 0.25 s columns, measured from the saved columns against the stored volume. No lateral model can average away a bias common to all columns. It comes from the 24-function column basis, which cannot follow the curve's knee near 1-2 A; it is not the smoothing weight: cutting the fit's smoothing to 0.1 or 0.01 of the cross-validated choice lowered the 1-3 A bias a little, raised everything else and broke the error bars (coverage 67-87%), so it was not adopted. Interpolated columns carry the same bias; their best run at that time used 1 s columns, which have a third of it.
 4. *Adaptive placement does not pay* (`study_adaptive_placement.py`): 28% less time for 36% more energy error. The energy needs many positions everywhere over the molecule to average out pixel-scale noise. What wins is the model on a uniform grid of short columns.
 5. *Columns of different heights (tiers) gain nothing on the simulator* (check part 3): a short 0-1.5 A column is no more efficient below 1 A than a full one. The tiers survive as a diagnostic: from the columns alone, a 2 A grid is too coarse below 0.7-1.4 A and a 1 A grid below 0.2-1.0 A, matching the check table.
 6. *Benchmark speed.* A run alone costs about 0.13 s of computing per column; the first model suite took 4.7 hours because five processes, each holding the 1 GB volume, swapped on 16 GB. With three processes and one math thread each the 14-run suite takes 9 minutes. Runs now save their columns (`<key>.npz`), and `benchmark.py --rescore` scores them again after a change to how columns are combined, without the simulator.
 
-**What piece 6 showed. Gate 2: met in part.** The error-against-time figure exists (`figures/gate2_error_vs_time.png`, and `..._cases.png` for the three noise cases).
+**What piece 6 showed. Gate 2: met; the predicted speed-up is met only at Q 10,000 and roughly for the noisy sensor (point 1).** On the same grid at equal error, fitted columns are faster than step and wait in every case and for both quantities. That holds in the three standard cases and in all 11 robustness cases with tracking or no drift (robustness sweep point 3). The error-against-time figure exists (`figures/gate2_error_vs_time.png`, and `..._cases.png` for the three noise cases).
 
 1. *How much faster, at equal error on the same grid.* Step and wait was given its best wait (50 ms) and, in our noise model, reads thermal noise only, so these numbers lean towards it.
 
-   | Case | Frequency shift | Energy (best against best) | Plan's prediction |
+   | Case | Frequency shift (plain against plain / best against best) | Energy (best against best) | Plan's prediction |
    |---|---|---|---|
-   | Simulator default, Q 3,000 | 3.8 times | 3.7 times | about 8 |
-   | Published Q, 10,000 | 3.4 times | 5.6 times | about 4 |
-   | Noisy sensor, 62 fm/√Hz | 1.7 times | 2.4 times | about 2 |
+   | Simulator default, Q 3,000 | 3.8 / 3.8 times | 3.1 times | about 8 |
+   | Published Q, 10,000 | 3.4 / 3.4 times | 5.0 times | about 4 |
+   | Noisy sensor, 62 fm/√Hz | 1.7 / 2.1 times | 1.8 times | about 2 |
 
-   The prediction holds at Q 10,000 and for the noisy sensor. At the simulator's Q it is half of what we predicted: that prediction compared against a PLL read at face value during a glide, and a well-tuned step and wait is a stronger baseline than that.
+   *Corrected 16 Dec by the robustness sweep's review.* The energy column read 3.7 / 5.6 / 2.4 until then. Plain and weighted step and wait take the same time to 10⁻¹⁰ s, and a rounding difference turned step and wait's best-against-best front into a staircase. Each variant is now interpolated along its own runs (`benchmark.py`, `family_time_to_reach`). The prediction holds at Q 10,000 and roughly for the noisy sensor. At the simulator's Q we get less than half of what we predicted: that prediction compared against a PLL read at face value during a glide, and a well-tuned step and wait is a stronger baseline than that. These are seed 1 on all three grids. On the 1 Å grid with three seeds (robustness sweep point 3) the same three cases give 2.8 / 3.2 / 2.0 times in frequency shift and 2.4 / 4.9 / 1.8 times in energy, about a third of the prediction at the simulator's Q. The summary must quote one set and name it.
 2. *Where a column spends its time matters as much as how it is read.* A plain descent spends 67% of its time below 1 Å; the energy weights each height by the height. Giving half of the time in proportion to height halves the energy noise per column (worth four times the acquisition time) at 1.65 times more frequency-shift noise below 1 Å. Both methods were given this option ("weighted").
 3. *Against the organizers' pipeline (5.8 meV with the full volume):* weighted fitted columns get below it in 129 s on a 2 Å grid; step and wait needs 565 s.
 4. *A fault found and fixed in the column move.* In fast ascents the stage was still up to 4 Å below its command when the glide ended, so the top of the curve was extrapolated, with errors up to 40 Hz in about 1% of columns. Ascents now hold at the top until the stage has arrived, and descents start with a short hold. Error above 3 Å for 0.25 s columns fell from 0.37 to 0.06 Hz rms.
@@ -419,10 +475,13 @@ Written 15 Dec at 23:40 IST. Submission closes 18 Dec at 10:29 IST; we submit at
 |---|---|---|
 | done | 1 to 8 and drift | One column converted and checked on a test well; drift measured and corrected; reference PES and scores; baseline policies; **Gate 2** benchmark and figure; lateral model, 2.4 meV in 163 s; two synthetic twins (16 Dec, 11:20, ahead of the 17 Dec 08:00 target); the tail twin `twin_pyramid_tail` and the apex-tail test (16 Dec, 17:30) |
 | 17 Dec, 18:00 | 9 (redesigned 16 Dec; building) | The apex under labelled assumptions with separate error components; Gate 3 as written is not met and is reported, not passed (apex-tail test points 6 and 8) |
-| 17 Dec, 23:59 | 10, plus runs on two or three generated volumes and the robustness sweep | Environment; evidence the algorithm is not tuned to one volume |
+| done, 16 Dec 18:35 | robustness sweep | 14 cases including the three generated volumes, three seeds, every result copied back and checked |
+| 17 Dec, 23:59 | 10 | Environment |
 | 18 Dec, 02:00-08:00 | 11 | Figures frozen, notebook, summary, video; submit 08:30 |
 
-**If something slips.** If the layer misses its accuracy target, lengthen the descents; nothing downstream depends on the speed. Gate 3 as written has already failed (apex-tail test point 6). Until piece 9 is redesigned, do not present any band as the apex's error bar; point 8 of that test gives the recommended presentation. Cut order when short of time: the RL experiment, the environment, the generated-volume runs, the active rule. Pieces 1-6 alone are a complete submission.
+**If something slips.** If the layer misses its accuracy target, lengthen the descents; nothing downstream depends on the speed. Gate 3 as written has already failed (apex-tail test point 6). Until piece 9 is redesigned, do not present any band as the apex's error bar; point 8 of that test gives the recommended presentation. Cut order when short of time: the RL experiment, then the environment (piece 10). The robustness sweep and the generated-volume runs are done (16 Dec); the active rule was dropped (piece 7 point 4). Pieces 1-6 alone are a complete submission.
+
+**Decision open: the lateral model's substrate curve** (robustness sweep point 5). Taking it from the extra corner columns could remove most of the +2-3 meV offset on the generated volumes. It needs a change in `lateral_model.py` and a rescore of the 99 lateral-model runs. Either schedule it or record it as deferred.
 
 **Stretch, only if piece 10 finishes early.** One small learning experiment in the environment, on generated volumes so it cannot memorise the real one. It is reported as an experiment, not as the method.
 
@@ -506,15 +565,18 @@ Answered from their papers and abstracts, to be confirmed in passing: "bulk tip"
 
 **Risks.**
 
-- **The noise level is not published.** The literature leaves a range open, and the gain from part A runs from about 2 times (noisiest reported sensor) to about 12 times (if the file's figure was taken after smoothing), with 4 to 8 times in the standard case depending on Q. We report all cases until the organizers answer.
+- **The noise level is not published.** Part A predicted a gain of about 2 times (noisiest reported sensor) to 12 times (file's figure taken after smoothing), against a PLL read at face value. Measured on the benchmark against a tuned step and wait (1 Å grid, three seeds; section 7, robustness sweep point 3), the gain at equal frequency-shift error is 2.0 times (noisy sensor) to 3.9 times (quiet sensor): 2.8 times at the simulator's Q and 3.2 times at Q 10,000. At equal energy error it is 1.8 to 4.9 times. We report all cases until the organizers answer.
+- **The lateral model's energy is biased and its bars are not calibrated.** It has a positive offset from its substrate curve in 98 of 99 runs. Its bars cover 100% on the real volume and 87-89% on the generated volumes. The fix in `lateral_model.py` is not made (section 7, robustness sweep points 5 and 8).
+- **Robustness has limits.** Drift was tried along +y and down only, and at 60× the corner columns leave the simulator's frame. The generated volumes carry no pixel noise and differ only in the tip. Factors were varied one at a time.
 - **Computing time, solved.** With TipVoxel's own reader one call costs 11-31 ms of computing, and the probe needed more than ten minutes for about 5 s of simulated time. `ps35/fast_reader.py` holds both volumes in memory (1.5 s to load, about 1 GB) and runs TipVoxel's own reader, dynamics and Simulator code on them. A call now costs 0.5-0.9 ms, 23-34 times faster, and 100,000 calls take about a minute. `ps35/check_fast_reader.py` confirmed identical readings: 0 of 3,620 lookups and 0 of 10,902 measurement values differ, including a run with drift and non-default settings. Use `FastSimulator` everywhere from here on.
 - **The split is not unique, and the band does not handle it.** The data cannot say how much of the on-axis r⁻⁶ source is apex. No band is validated: on the real data they are 246 meV wide, and Gate 3 as written is not met (section 7, apex-tail test). Open until piece 9 is redesigned.
 
-**Cut order if time runs short:** the global linear model, the drift runs on the full benchmark (the instrument-level drift checks are done), the active loop, the 3-D blur fit. Fitted descents with height tiers are already a result.
+**Cut order if time runs short:** as in section 7, "If something slips". The global linear model, the active loop, the height tiers and the 3-D blur fit are no longer planned (piece 7 points 4-5; apex-tail test). The robustness sweep was done on 16 Dec on the benchmark's 1 Å grid. Fitted columns combined by the lateral model on a uniform 1 Å grid are already a result.
 
 **Set up and working.**
 
-- `.venv/` with numpy, scipy, h5py and matplotlib.
+- `.venv/` with numpy, scipy, h5py and matplotlib. Its versions are pinned in `requirements-lock.txt` (Python 3.11.9, numpy 2.4.6, scipy 1.17.1, h5py 3.16.0, matplotlib 3.11.2). It reproduces the apex-tail study's fits bit for bit.
+- The robustness sweep ran on a 28-core Linux machine (about 3 h 13 min of machine time in all); every result was copied back and checked by sha256.
 - `vendor/TipVoxel/` at v1.1.0.
 - `data/zenodo_25105350/CoPc_Current_FrequencyShift_clean.h5`, checksum verified.
 - `ps35/audit_dataset.py`, run; its numbers are in section 3.

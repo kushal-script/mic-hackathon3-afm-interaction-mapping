@@ -1,85 +1,396 @@
 # Chemical interaction mapping of surfaces with AFM
 
-Machine Learning for Microscopy Hackathon 3, challenge 3.5: fast, decomposed potential-energy mapping of CoPc on Au(111) with the TipVoxel simulator.
+Machine Learning for Microscopy Hackathon 3, challenge 3.5 (Eric Altman, Yunus Dogan, Yale). Simulator: [TipVoxel](https://github.com/yunusedogan/TipVoxel) v1.1.0. Data: cobalt phthalocyanine (CoPc) on Au(111), [Zenodo 25105350](https://doi.org/10.5281/zenodo.25105350).
 
-The task is to reconstruct the quantitative tip-sample potential energy surface (PES) in as little simulated acquisition time as possible, with an error bar on every value, while accounting for the microscope's dynamics and separating the tip apex from the rest of the tip. TipVoxel offers no official score, so this repository also contains the benchmark the methods are measured against. The full research log, with every number and its provenance, is [PS3.5_PLAN.md](PS3.5_PLAN.md).
+This repository contains an imaging algorithm that drives the simulated atomic force microscope and reconstructs the quantitative tip-sample potential energy surface (PES). It does four things:
 
-## Results
+- it measures whole frequency-shift columns without waiting for the phase-locked loop (PLL) to settle;
+- it combines a uniform grid of short columns with a lateral Gaussian-process model;
+- it converts frequency shift exactly to force and energy, with an error bar on every value;
+- it reports the tip apex against the bulk tip under labelled hypotheses.
 
-All energies are rms errors over the molecule at the closest plane against the reference built from the full stored volume (`ps35/reference.py`), unless stated otherwise. Times are simulated acquisition time.
+**Headline:** the molecule-specific energy at the closest plane to **2.6 meV rms (mean of three seeds; 2.1 meV on seed 1) from 163 s of simulated acquisition**. For comparison, the organizers' own processing of the full stored volume (a 19-hour experiment) is 5.8 meV from the same reference.
 
-**Headline.** Fitted columns combined by a lateral Gaussian-process model (`ps35/lateral_model.py`, policy `ModelledColumns`) reach:
+The full research log, with every number and where it comes from, is [PS3.5_PLAN.md](PS3.5_PLAN.md).
 
-| Acquisition | Grid | Energy error (mean of seeds 1-3) |
+![The pipeline](figures/pipeline/pipeline_0_overview.png)
+
+## Contents
+
+1. [The challenge, point by point](#1-the-challenge-point-by-point)
+2. [Results at a glance](#2-results-at-a-glance)
+3. [The imaging algorithm, end to end](#3-the-imaging-algorithm-end-to-end)
+4. [Benchmarks](#4-benchmarks)
+5. [Time and space complexity](#5-time-and-space-complexity)
+6. [Supporting artefacts](#6-supporting-artefacts)
+7. [Reproduce](#7-reproduce)
+8. [Limitations and open questions](#8-limitations-and-open-questions)
+9. [Repository layout](#9-repository-layout)
+
+## 1. The challenge, point by point
+
+| The challenge asks for | How this repository answers it | Evidence |
 |---|---|---|
-| 163 s | 1 Å, 0.25 s columns | 2.6 meV (2.1 / 2.4 / 3.3) |
-| 261 s | 1 Å | 2.1 meV |
-| 580 s | 0.5 Å | 1.9 meV |
+| An imaging algorithm that reconstructs the quantitative tip-sample PES | Fitted columns, a lateral model and an exact conversion give the molecule-specific energy and force at every pixel and height of a 200 x 200 x 100 lattice (0-10 Å), with substrate, tip body and apex terms kept apart | 2.1 meV rms at the closest plane on seed 1 (2.6 meV, mean of three seeds), [figure 4](#37-the-reconstruction) |
+| As few measurements as possible, in the shortest possible time | 436 columns (63,870 simulator calls) in 163 s of simulated time. Methods are compared at equal error on the same grid | 2.0-3.9 times faster than tuned step and wait in frequency shift and 1.8-4.9 times in energy; below the organizers' 5.8 meV in 163 s, where step and wait needs more than 565 s |
+| High statistical confidence | An explicit noise model on every reading; an error bar on every column, frequency shift and energy; coverage measured against the truth over 804 runs | frequency-shift 95% bars cover 94-98% at the median run; energy bars are conservative ([section 4.6](#46-error-bars)) |
+| Account for microscope dynamics | Equation (2) reads the true frequency shift from the PLL readout, phase and amplitude, so no waiting is needed; Q and the stage time constant are learned from readings; drift is measured from the current and corrected | [figure 2](#33-measuring-without-waiting); Q within 2-5%, time constant within 1.4%; drift velocity to 5e-5 Å/s |
+| Distinguish the contributions to the interaction potential | The substrate comes from bare-gold corner columns. Apex and tip body are separated under five labelled hypotheses with separate error components, and the method is tested on synthetic twins whose parts are known | [figure 5](#38-apex-against-bulk-tip); Gate 3 is not met: the data alone cannot fix the split, and this is reported as such |
+| Input: frequency and tunnelling current as functions of x, y, z, with the dynamics of the microscope and scanner | The current places the molecule and gauges drift; the frequency shift carries the PES; every reading goes through the simulated cantilever, PLL and stage | [figure 1](#31-the-input) |
 
-For comparison, the organizers' own processing of the full stored volume (a 19-hour experiment) is 5.8 meV from the same reference. At equal time the lateral model's energy error is below that of interpolated columns in 14 of 14 runs (1.5-2.7 against 3.9-5.5 meV in the standard case).
+## 2. Results at a glance
 
-**Measuring without waiting (Gate 1).** The PLL readout lags the true frequency shift. Equation (2) in `ps35/observer.py` integrates the oscillator equation once, so a whole descent becomes a linear least-squares fit. On TipVoxel itself, a 0.5 s noisy column with a 20 ms bottom hold is within 0.036-0.040 Hz (0.03-0.05 Hz at the closest plane), against the stored volume's 0.034-0.048 Hz noise. The instrument layer learns the noise levels, the stage time constant (to 1.4%) and Q (to 2-5%) from readings alone in about 3.5 s.
-
-**Against step and wait (Gate 2).** Same grid, equal error, best variant against best variant:
-
-- frequency shift 2.0-3.9 times faster (median 3.1) over the 11 cases with drift tracking or no drift;
-- energy 1.8-4.9 times faster (median 2.4) over 10 cases.
-
-Every single equal-error match is above 1. Step and wait was given its best wait (50 ms), and it reads thermal noise only in this noise model, so the comparison leans towards it.
-
-**Robustness.** 14 cases (quiet and noisy sensor, PLL gains halved and doubled, drift of 30 pm/h and 60 times that with and without tracking, three generated volumes), seeds 1-3, 804 runs.
-
-- The lateral model stays below 5.8 meV near 163 s in all 8 real-volume cases with tracking or no drift (2.1-3.4 meV).
-- Without tracking, every method fails at 60 times the published drift (the lateral model: 38.6 meV).
-- Frequency-shift 95% error bars cover 94-98% at the median run. The lateral model's energy bars are too wide: σ is about 2.5 times the rms error.
-
-**The substrate curve.** Taking the lateral model's substrate curve from 36 extra bare-gold corner columns, instead of from the model itself, removed a positive energy offset. That offset had been present in 98 of 99 runs; it is now positive in 51. On the held-out generated volumes (seed 1) the energy error fell from 3.63 to 1.83 meV.
-
-**Apex against tip body (Gate 3: not met).** One frequency-shift channel cannot separate additive terms, and on the real data the plan's one-sphere tip body collapses to a point r⁻⁶ source on the apex axis. `ps35/decompose.py` therefore reports the apex under five labelled hypotheses at the molecule-specific force minimum. Values are median / deepest pixel over the molecule, in meV, from the full stored volume:
-
-| Hypothesis | Force minimum | Closest plane |
-|---|---|---|
-| (i) plain split | +6.0 / −5.2 | +42.5 / −5.2 |
-| (ii) on-axis point counted as tip body | +10.2 / −3.2 | +55.3 / −3.2 |
-| (iii) CO of free-atom strength plus a metal point behind it | −29 to −15 / −58 to −33 | −35 to −3 / −73 to −32 |
-| (iv) on-axis point counted as apex | −34.2 / −66.5 | −41.7 / −84.9 |
-| (v) whole molecule-specific energy, for scale | −43.2 / −87.2 | −54.0 / −105.8 |
-
-- The spread across (i)-(iv) has a median of 46.4 meV per pixel. Only a definition of apex and tip body can remove it.
-- The errors stay separate rather than merged into one band. A 211 s acquisition (the 163 s headline run plus a 48 s placement survey) adds 2.6-4.8 meV rms per pixel (seed 1), statistical errors are 0.6-0.9 meV, and placement moves the apex by at most 1.3 meV rms.
-- On synthetic twins with known parts, the noise-free truth lies inside the hypothesis range on 93% of the sphere twin's pixels, 0% of the pyramid's and 76% of the pyramid with an apex tail.
-
-**The benchmark as an environment.** `ps35/env.py` exposes the instrument through `reset` and `step`: a step is one move (a column, a step-and-wait column, a constant-height pass, or finish), and the reward is the error removed per second. The benchmark's policies run as scripted agents. Ten runs replayed step by step (three policies in three worlds, plus untracked 60 times drift) match a fresh benchmark run in every record field, with bit-identical columns. A reward costs 2-6 ms to compute. Nothing about the true volume or the simulator's settings reaches the agent.
-
-## Figures
-
-| File | Shows |
+| Quantity | Value |
 |---|---|
-| `figures/gate2_error_vs_time.png`, `figures/gate2_error_vs_time_cases.png` | error against acquisition time for every method, standard and noise cases |
-| `figures/robustness.png` | the robustness sweep, per case and seed |
-| `figures/apex_tail_study.png`, `figures/apex_tail_real.png` | how an apex dispersion tail breaks the split, on twins and on the real volume |
-| `figures/decomposition.png` | the apex under the five hypotheses, with its error components |
-| `figures/env_baselines.png` | each baseline policy's running error over simulated time inside the environment, with its final estimate |
+| Energy error at the closest plane, 163 s, 1 Å grid | 2.6 meV rms, mean of seeds 1-3 (2.1 / 2.4 / 3.3) |
+| Energy error, 261 s (1 Å grid) / 580 s (0.5 Å grid) | 2.1 / 1.9 meV, means of three seeds |
+| Organizers' 2024 pipeline on the full 19-hour volume | 5.8 meV |
+| Frequency shift at unmeasured pixels, 163 s run | 0.061 Hz rms, 95% bars covering 97.8% |
+| One 0.5 s column on TipVoxel (Gate 1) | 0.036-0.040 Hz overall, 0.03-0.05 Hz at the closest plane |
+| Fitted columns against step and wait at equal error (Gate 2) | 2.0-3.9 times faster in frequency shift (median 3.1, 11 cases), 1.8-4.9 times in energy (median 2.4, 10 cases) |
+| Robustness: 14 cases, 3 seeds, 804 runs | below 5.8 meV near 163 s in all 8 real-volume cases with drift tracking or no drift (2.1-3.4 meV) |
+| Apex at the force minimum, full volume (median / deepest pixel) | from +6.0 / -5.2 meV (plain split) to -34.2 / -66.5 meV (on-axis point counted as apex) |
+| Spread between apex hypotheses | median 46.4 meV per pixel, set by definition, not by the measurement |
+| Error a 211 s acquisition adds to the apex | 2.6-4.8 meV rms per pixel (seed 1) |
+| The benchmark as an environment | 11 runs replayed step by step equal a fresh benchmark run in every field, with bit-identical columns |
+
+## 3. The imaging algorithm, end to end
+
+### 3.1 The input
+
+![The input](figures/pipeline/pipeline_1_data.png)
+
+The stored volume holds the tunnelling current and the frequency shift on a 200 x 200 grid over 20 Å x 20 Å, from the closest plane up to 30 Å (`ps35/audit_dataset.py`). The audit measures:
+
+- **Instrument:** stiffness 2080 N/m, resonance 28,520 Hz, amplitude 40 pm.
+- **Frequency shift:** it spans only -7.2 to +1.9 Hz, with 0.034-0.048 Hz of noise per point.
+- **Molecule's contrast:** 60-170 times the noise at 0-1 Å, 7-15 times at 3 Å, and below the noise from about 7 Å.
+- **Current:** it peaks at 98 pA and is zero from 3 Å, so it serves to place the molecule and gauge drift.
+- **Substrate background:** -847 meV, ten times the molecule-specific -87 meV. It has to be removed, not fitted.
+
+Placement from the current at the lowest planes puts the molecule at (9.939, 9.961) Å, rotated 26.90 degrees (`ps35/locate_molecule.py`). Its geometry was rebuilt from two crystal structures (`ps35/make_copc_geometry.py`, `data/copc_geometry/copc.xyz`).
+
+### 3.2 The instrument: rules, self-calibration, drift
+
+`ps35/instrument.py` is the only door to the simulator.
+
+**Rules.** The simulator is reset once. Every reading carries noise, and every dwell and settling hold is charged. The simulator's true settings are used only for scoring.
+
+**Noise** (`ps35/noise.py`). Detector noise goes on phase and amplitude and thermal noise on frequency; oscillator noise arises through the loop. Simulated readings reproduce the three published noise formulas to within 2% at bandwidths of 5-50 Hz.
+
+**Self-calibration** takes 3.47 s of simulated time:
+- noise levels from a static record;
+- the stage time constant from height legs run down and up (a wrong constant makes the two directions disagree);
+- Q from the phase transients of lateral steps.
+
+Over three sets of true settings, Q is recovered within 2-5% and the time constant within 1.4%. In the headline run it finds Q = 2,988 against 3,000 and τ = 14.8 ms against 15.0 ms.
+
+**Drift** (`ps35/drift.py`). An 11 x 11 patch of the current image, recorded at two heights, is registered in three dimensions.
+- The reference costs 5.4 s once; each check costs 1.6 s.
+- Once a velocity is significant, every command is shifted so the tip lands where it was asked.
+- At drifts from 0 to 5e-3 Å/s the velocity is known to 5e-5 Å/s after 45 s. Corrected columns stay at the no-drift error: 0.045 Hz at 5e-3 Å/s, against 0.883 Hz uncorrected.
+
+### 3.3 Measuring without waiting
+
+![Measuring without waiting](figures/pipeline/pipeline_2_dynamics.png)
+
+The PLL readout lags the true frequency shift: after a 2 Å height step it needs 100 ms to come within 0.03 Hz. The simulator documents its oscillator equation. With φ the phase error, r the relative amplitude and γ = π f0 / Q:
+
+    (1)   true shift = PLL readout + (dφ/dt + γ sin φ / r) / 2π
+    (2)   φ(t) + ∫ [2π PLL readout + γ sin φ / r] dt = 2π ∫ true shift dt + constant
+
+Equation (2) is linear in the unknown curve, so a smooth curve is fitted to a whole descent by weighted least squares (`ps35/observer.py`). The noise covariance becomes tridiagonal after differencing, so the exact weighting costs linear time.
+
+| | 0.25 s descent | 0.5 s descent |
+|---|---|---|
+| PLL readout at face value, rms | 0.74 Hz | 0.39 Hz |
+| Equation (2) fit, rms | 0.053 Hz | 0.035 Hz |
+| Share of readings inside the fit's 95% band | 96% | 100% |
+
+On TipVoxel itself, without noise, equation (1) is within 0.001 Hz of the truth at 1 ms dwell. With noise, a 0.5 s column with a 20 ms bottom hold is within 0.036-0.040 Hz, the stored volume's own noise level. That passes Gate 1: 0.05 Hz in 0.5 s, and 0.1 Hz at the closest plane.
+
+Three rules come from the noise study (`ps35/noise_study.py`):
+- hold 20-50 ms at the bottom;
+- alternate descents and ascents;
+- keep each call at 2.5 ms or less.
+
+### 3.4 Where to measure
+
+![The 163 s headline run](figures/pipeline/pipeline_3_acquisition.png)
+
+The headline run (policy `ModelledColumns` in `ps35/strategies.py`) measures:
+- a uniform 1 Å grid of 400 fitted columns of 0.25 s, a quarter of each weighted towards the upper heights, which the energy weights most;
+- 36 longer columns in the four bare-gold corner squares, which define the substrate curve.
+
+Of its 163.0 s:
+
+| Item | Time |
+|---|---|
+| Calibration | 3.5 s |
+| Grid columns | 120.7 s |
+| Their lateral settling | 17.7 s |
+| Corner columns and their settling | 21.1 s |
+
+Placing columns adaptively, refining only where a coarser grid fails, does not pay (`ps35/study_adaptive_placement.py`). It saves 28% of the time for 36% more energy error, because the energy needs many positions everywhere over the molecule.
+
+### 3.5 Combining columns: the lateral model
+
+`ps35/lateral_model.py` fits one Gaussian process per height, with a separable Matern 5/2 kernel applied in the eigenbasis of its two factors, so no G x G system is ever solved.
+
+- **Fine structure.** Below about 1 Å the 1 Å grid cannot resolve the molecule. The share of each residual that is real structure is restored near the columns (`fine_structure`): 0.058 to 0.050 Hz, energy unchanged.
+- **Substrate.** The substrate curve is the plain mean of the 36 corner columns. The model's own substrate estimate carried the molecule's long-range attraction and biased the energy positive in 98 of 99 runs ([section 4.5](#45-the-substrate-fix)).
+
+### 3.6 From frequency shift to energy
+
+`ps35/pes.py` inverts the exact forward model, the Bessel-weighted average of the force gradient over the oscillation, by a smoothest-curve fit with error bars.
+- It recovers 150 meV test wells to 0.00%, where the standard Sader-Jarvis formula is up to 7% shallow.
+- On the real data Sader-Jarvis is 6% shallow. Pushed back through the measurement formula, the exact conversion reproduces the stored curves to 0.001 Hz; Sader-Jarvis reproduces them only to 0.18 Hz.
+
+The reference PES is the full stored volume converted the same way (`ps35/reference.py`).
+- Zero is at 10 Å, with the bare-gold corners subtracted.
+- It does not move with the fit's settings: 0.01 meV over eight orders of magnitude of smoothing.
+- It is -95.3 meV at the current maximum and -105.8 meV at the deepest site.
+
+### 3.7 The reconstruction
+
+![The reconstruction](figures/pipeline/pipeline_4_reconstruction.png)
+
+Rebuilt from the 163 s run's saved columns, the reconstruction is 2.105 meV rms from the reference over the molecule's 26,296 pixels, equal to the cached record to 1e-15. The offset is +0.52 meV and the largest error 8.47 meV.
+
+| Site | Reference | Reconstruction | Stated 1-sigma |
+|---|---|---|---|
+| Co centre | -95.3 meV | -93.8 meV | 6.2 meV |
+| Deepest pixel | -105.8 meV | -100.8 meV | 6.2 meV |
+| Arm | -49.3 meV | -48.9 meV | 6.2 meV |
+
+The stated error bars are about three times the actual error: conservative, not tight ([section 4.6](#46-error-bars)).
+
+### 3.8 Apex against bulk tip
+
+![The apex under four hypotheses](figures/pipeline/pipeline_5_apex.png)
+
+One frequency-shift channel cannot separate additive terms. On the real data the plan's one-sphere tip body collapses to a point r⁻⁶ source on the apex axis, and that point could equally be apex or tip body: the two models are the same to 1e-8 in χ². `ps35/decompose.py` therefore reports the apex under five labelled hypotheses, at the molecule-specific force minimum first (0.72 Å above the closest plane at the median pixel):
+
+| Hypothesis | Force minimum, median / deepest (meV) | Closest plane (meV) |
+|---|---|---|
+| (i) plain split, sphere tip body | +6.0 / -5.2 | +42.5 / -5.2 |
+| (ii) on-axis point counted as tip body | +10.2 / -3.2 | +55.3 / -3.2 |
+| (iii) CO of free-atom strength plus a metal point behind it | -29 to -15 / -58 to -33 | -35 to -3 / -73 to -32 |
+| (iv) on-axis point counted as apex | -34.2 / -66.5 | -41.7 / -84.9 |
+| (v) whole molecule-specific energy, for scale | -43.2 / -87.2 | -54.0 / -105.8 |
+
+The errors are kept apart:
+
+| Error | Size |
+|---|---|
+| (a) statistical, 16 sub-grids | 0.6-0.9 meV |
+| (b) acquisition, 211 s run (163 s plus a 48 s placement survey) | 2.6-4.8 meV rms per pixel |
+| (c) model, from the twins | below |
+| (d) spread between hypotheses | median 46.4 meV per pixel |
+| (e) placement, 17 variants | at most 1.3 meV rms |
+
+**Synthetic twins.** These are volumes generated with known substrate, tip body, apex and dipole (`ps35/twin.py`). Noise-free, the truth lies inside the hypothesis range on 93% of the sphere twin's pixels, 0% of the pyramid's and 76% of the pyramid with an apex dispersion tail. **Gate 3 is not met**, and no band is presented as the apex's error bar.
+
+The apex-tail study (`ps35/study_apex_tail.py`) shows why. If the apex keeps a fraction α of its r⁻⁶ tail, the plan's split comes out too shallow in proportion: the apex error on the pyramid twin is 4.9 meV rms at α 0 and 49.7 meV at α 1. On the pyramid, χ² cannot see the failure.
+
+| Study figure | Shows |
+|---|---|
+| ![Apex-tail study](figures/apex_tail_study.png) | the split's error as the apex keeps more of its tail |
+| ![Apex tail on the real volume](figures/apex_tail_real.png) | the tail fit on the real volume |
+| ![Decomposition](figures/decomposition.png) | the five hypotheses with every error component |
+
+### 3.9 The benchmark as an environment
+
+![The baselines in the environment](figures/env_baselines.png)
+
+`ps35/env.py` exposes the same instrument and scoring through `reset` and `step`, in the gymnasium style, without depending on gymnasium.
+
+**Actions** are whole moves:
+- a fitted column;
+- a step-and-wait column (4-200 heights covering 0-10 Å);
+- a constant-height pass (at most 60 s);
+- finish.
+
+**Observations** carry only what the instrument returns, at the asked positions. **The reward** is the error removed per second, or per move minus a time price.
+
+**Agents and worlds.** The benchmark's three policies run as scripted agents. Generated volumes are provided for training, and the real volume is refused for training.
+
+**Reproduction.** Eleven runs equal a fresh benchmark run in every record field, with bit-identical columns:
+- three policies in the simulator default, published drift and tail-twin worlds;
+- untracked 60 times drift;
+- tracked 60 times drift at seed 2.
+
+Runs cached on this Mac match exactly; those cached on a Linux machine agree to 1e-8 relative.
+
+**Costs.** A 0.25 s column move takes 55-70 ms of computing, and a reward 1-6 ms.
+
+```python
+import sys; sys.path.insert(0, "ps35")
+from env import TipEnv, Column, Finish, replay
+env = TipEnv("simulator default")
+obs, info = env.reset(seed=1)
+obs, reward, terminated, truncated, info = env.step(Column(10.0, 10.0, duration=0.25, top_share=0.25))
+obs, reward, terminated, truncated, info = env.step(Finish())
+print(info["record"]["energy"]["rms_closest_plane_mev"])
+episode = replay("simulator default", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.5)))
+env.close()
+```
+
+## 4. Benchmarks
+
+### 4.1 Scoring
+
+There is no official score, so the benchmark (`ps35/benchmark.py`) defines one.
+- **Every run gets the same treatment:** one policy and one set of settings on a fresh instrument, under the same rules, scored against the reference PES.
+- **Scores:** energy rms over the molecule mask at the closest plane; frequency-shift rms at held-out pixels; the coverage of the 95% error bars.
+- **Floors:** the stored volume has about 0.02 Hz of pixel noise of its own. So no method that skips pixels can score below about 0.03 Hz, and plain interpolation levels off near 4-7 meV however long it measures.
+- **Storage:** every run is cached by a hash of its settings, so a suite resumes and a report costs nothing. All 834 current runs are in `results/benchmark/runs.csv`.
+
+### 4.2 Fitted columns against step and wait (Gate 2)
 
 ![Error against time](figures/gate2_error_vs_time.png)
 
-## Layout
+On the same grid and at equal error, best variant against best variant. Step and wait was given its best wait (50 ms), and it reads thermal noise only in this noise model, so the comparison leans towards it.
+
+| Case | Frequency shift | Energy |
+|---|---|---|
+| Simulator default, Q 3,000 | 3.8 times faster | 3.1 times |
+| Published Q, 10,000 | 3.4 times | 5.0 times |
+| Noisy sensor, 62 fm/√Hz | 2.1 times | 1.8 times |
+| All 11 robustness cases with tracking or no drift | 2.0-3.9 times (median 3.1) | 1.8-4.9 times (median 2.4, 10 cases) |
+
+Every single equal-error match is above 1; the lowest are 1.27 in frequency shift and 1.11 in energy. Weighted fitted columns get below the organizers' 5.8 meV in 129 s on a 2 Å grid; step and wait needs 565 s. The figure `figures/gate2_error_vs_time_cases.png` repeats the comparison for each noise case.
+
+### 4.3 Every method at equal time
+
+Simulator default. The best energy error each method reaches within a time budget, from `results/benchmark/runs.csv`. Each entry is the mean of seeds 1-3 where all three were run, and seed 1 otherwise.
+
+| Budget | Lateral model | Fitted columns | Step and wait |
+|---|---|---|---|
+| 165 s | **2.58 meV** (163 s, 1 Å, 0.25 s, 3 seeds) | 5.46 meV (129 s, 2 Å, 1 s, seed 1) | no run fits |
+| 265 s | **2.11 meV** (261 s, 1 Å, 0.5 s, 3 seeds) | 4.97 meV (245 s, 2 Å, 2 s, seed 1) | 8.00 meV (231 s, 2 Å, seed 1) |
+| 600 s | **1.85 meV** (580 s, 0.5 Å, 3 seeds); 1.50 meV on seed 1 with weighted columns | 4.48 meV (455 s, 1 Å, 1 s, 3 seeds) | 5.04 meV (565 s, 2 Å, seed 1) |
+| 2,100 s | 1.50 meV (572 s, seed 1) | 3.86 meV (871 s, 1 Å, 2 s, 3 seeds) | 3.68 meV (2,019 s, 1 Å, 3 seeds) |
+
+The organizers' pipeline, given the full 19-hour volume, is 5.8 meV. At equal time the lateral model's energy error is below that of interpolated columns in 14 of 14 runs.
+
+### 4.4 Robustness
+
+![Robustness](figures/robustness.png)
+
+There are 14 cases:
+- the simulator default, published Q, and the noisy and quiet sensors;
+- PLL gains halved and doubled;
+- drift of 30 pm/h and 60 times that, each with and without tracking, plus lateral-only drift;
+- three generated volumes, each scored against its own reference.
+
+Each case ran with seeds 1-3, 804 runs in all. The lateral model's energy error near 163 s (means of three seeds):
+
+| Case | meV |
+|---|---|
+| Simulator default | 2.6 |
+| Published Q | 2.1 |
+| Quiet sensor | 2.2 |
+| Noisy sensor | 3.4 |
+| PLL gains halved / doubled | 2.3 / 2.6 |
+| 30 pm/h drift, tracked (178 s) | 2.1 |
+| 60 times drift, tracked (178 s) | 2.7 |
+| 60 times drift, untracked | 38.6 (every method fails) |
+
+On the generated volumes, at 261 s, the lateral model is the best run of any method: 1.4 / 1.3 / 1.4 meV.
+
+### 4.5 The substrate fix
+
+The substrate curve used to come from the lateral model itself. It now comes from the 36 corner columns. The option was chosen on the real volume's seed-1 runs and adopted only if it also lowered the error on the held-out sets:
+
+| Runs | Role | Before -> after (meV) | Lower in |
+|---|---|---|---|
+| Generated volumes, seed 1 (9) | held out | 3.63 -> 1.83 | 9 of 9 |
+| Real volume, seeds 2-3 (48) | held out | 2.49 -> 2.19 | 40 of 48 |
+| Generated volumes, seeds 2-3 (18) | held out | 2.66 -> 1.67 | 17 of 18 |
+| Real volume, seed 1 (29) | where it was chosen | 2.71 -> 2.12 | 29 of 29 |
+
+The energy offset was positive in 98 of 99 runs before; it is positive in 51 now. The headline at 163 s barely moves (2.45 -> 2.58 meV over three seeds), because about -0.5 meV of column-fit offset is no longer cancelled.
+
+### 4.6 Error bars
+
+- **Frequency shift.** The 95% bars cover 94-98% at the median run (lowest 86%) over the 11 cases with tracking or no drift.
+- **Energy.** The lateral model's bars cover 100% at the median run and at least 98.5% in every run, so they are too wide: σ is about 2.5 times the rms error (5.6 against 2.2 meV on the real volume).
+- **Substrate part.** It falls within 1.96 σ in 100% of 104 runs, against 3% before the substrate fix.
+
+## 5. Time and space complexity
+
+Two clocks are kept apart. **Simulated acquisition time** is the simulator's total dwell plus a settling hold of three stage time constants (about 45 ms) after every lateral jump; lateral moves and all computing cost nothing on it, and it is the quantity the challenge minimises. **Computing time** is wall-clock time on the host: integrating the probe dynamics, fitting, the lateral model and scoring.
+
+For fitted columns on a grid of pitch h, acquisition is 3.47 s of calibration + G x t_col + 36 x t_extra, with G = (floor(19.9/h) + 1)^2 and t_col = 0.347 s for 0.25 s columns (the duration plus about 0.1 s of holds and settling). It grows as d/h^2. Computing is dominated by simulator calls: a column always makes 116-126 glide calls plus 18 settling calls whatever its duration, because a glide is 100 commands and a longer column only lengthens each call. So computing grows as 1/h^2 but hardly with d. Step and wait is the other extreme: 2.6 s of simulated time per 32-height column for 150-165 ms of computing.
+
+Symbols: L = 200 x 200 = 40,000 lattice pixels; n_z = 100 heights over 0-10 Å; V = 200 x 200 x 3,001 stored values per channel (two channels); G = n^2 grid columns (n = 10 / 20 / 40 at 2 / 1 / 0.5 Å) plus 36 corner columns; N = simulator calls in one move; k = map lookups per call; p = 25 column-fit parameters; q = 40 conversion basis functions; s = 11, the drift patch side; A = 57 atoms; C_f = 625 fit columns; n_q = 54-67 quadrature nodes; F = least-squares runs; C = columns taken so far in an episode; M <= C distinct positions; L_mol = 26,296 molecule pixels; R = cached runs.
+
+Sources of the measured numbers: (P) the research log `PS3.5_PLAN.md`; (C) derived from the code; (M) micro-benchmark on synthetic arrays on this Mac with two math threads, under load from another job, so they lean slow; (L) a check's saved log; (E) the cost note in `env.py`, measured by `check_env.py`.
+
+| Stage | Time | Space | Measured | Dominant operation |
+|---|---|---|---|---|
+| 1. Simulator call (`fast_reader.FastSimulator`) | O(k log N_z) per call: each of the k RK45 right-hand sides is one 2x2x2 trilinear lookup per channel after three binary searches; k is about 9 for the shortest calls and grows with the dwell. TipVoxel's own reader makes the same lookups but decodes a compressed (40, 40, 64) chunk for each | O(V) per process, read once; O(1) per call added to a call history | 0.5-0.9 ms per call against 11-31 ms with TipVoxel's reader, 23-34 times faster; 1.5 s and about 1 GB to load (P). One lookup costs 31 µs from memory and 750-860 µs from compressed chunks (M) | `solve_ivp` right-hand sides; Python overhead per lookup, not the volume's size |
+| 2. One fitted column (`observer.fit_curve`, `noise.py`) | O(N) simulator calls with N = 116-126 + 18 at every duration; the fit is O(20N p + N p^2 + 31 p^3) (a basis on a 20 times finer time grid, whitening, the normal matrix, a 31-step GCV scan). The noise covariance costs O(N p): differencing the accumulated phase makes it tridiagonal, so a banded Cholesky whitens it exactly. Pass pixels: O(c B^2) per chunk of B = 200 | O(20N p) for the basis | 0.25 s column move 55-70 ms (E); the fit itself 1.3 ms at N = 117 for every duration from 0.25 to 2 s; whitening 0.23-0.25 µs per reading from N = 10^3 to 10^5, where a dense Cholesky takes 20-144 ms at N = 1,000-2,000 (M) | the simulator calls; within the fit, the normal matrix and the GCV scan |
+| 3. Self-calibration and drift (`instrument.calibrate`, `drift.py`) | Calibration: 3,410 calls, then a search for the stage time constant of up to about 450 evaluations, each O(4 N_leg p + N_leg p^2) with N_leg = 1,250. Drift check: one patch of s^2 pixels at 6 calls each, a dense patch fit O(c s^6), 8 Gauss-Newton steps; checks at 4, 8, 16 ... s up to 256 s, so O(log T) per run | O(calls) for the readings, O(s^2) for the patch | calibration 3.47 s simulated (C), 2-3 s of computing (L); drift reference 5.4 s once, each check 1.6 s (P); tracking added about 3 s of computing to a 45 s run with 3 checks (L) | simulator calls, then the time-constant search |
+| 4. Frequency shift to energy (`pes.py`, `reference.py`) | Conversion matrix O(n_z 32 q + 4000 q + q^3 + n_z^2 q), built once; applying it is O(L n_z^2). One column's smoothest fit: up to 73 smoothing weights x O(q^3) plus O(q n_z^2) for its errors. Reference: O(V) to read, O(L n_z) to sample and filter, O(L n_z^2) to convert | O(n_z^2) for the matrix; the reference build holds 480 MB of float32 frequency shift, then O(L n_z) float64 fields of 32 MB each | matrix built in 3 ms and applied to 200 x 200 x 100 in 6 ms (M); a twin's reference about 2 s and 0.9 GB (E) | reading the volume, then one [L, n_z] x [n_z, n_z] product |
+| 5. Combining columns (`lateral_model.estimate_volume`) | One Gaussian process per height with a separable kernel K_y ⊗ K_x (Matern 5/2), applied in the factors' eigenbasis, so there is no solve of size G. Per height: 22 eigendecompositions of n x n, about 1,200-1,300 likelihood evaluations of O(G), prediction O(L n), fine structure O(G + L). Total O(n_z (22 n^3 + 1,300 G + L n)) + O(G n_z^2) + O(L n_z^2) for the energy error bars; a plain GP would be O(n_z G^3) | O(L n_z) per output field (mean, variance, fine structure, std); O(n_z n^2) eigenvectors | 1.6 / 1.9 / 2.6 s for 10^2 / 20^2 / 40^2 columns onto 200 x 200 x 100; 10.6-20.3 ms per height to fit, of which 0.5-2.5 ms eigendecompositions; error bars 0.55 s (M); the 163 s run's estimate 2.4 s (E); a rescore 2.8 s (L) | the Nelder-Mead likelihood search, then the O(L n_z^2) error-bar contraction |
+| 6. Benchmark run (`benchmark.run_one`, `rescore`) | stage 3 + (G + 36) x stage 2 + stage 5 + scoring O(L n_z^2) + held-out distances O(L log M) with a k-d tree; rescore is stage 5 + scoring with no simulator; equal-error curves O(R log R) each; a cache lookup O(1) by a sha1 key | O(V) + the reference + the call history per process; O(G n_z) saved columns per run on disk | 163 s run: about 63,900 calls (C) and about 32 s of computing (E); 67-run suite: 16.7 h simulated in 170 min of computing (P); about 1.2 GB per process (C) | simulator calls, about 87% of the 32 s |
+| 7. Placement and decomposition (`locate_molecule.py`, `decompose.py`) | Placement: 8 starts x up to 200 evaluations x O(n_h A N_pix) with N_pix = 10,000, n_h = 3; the spread runs 18 of these. Decomposition: F x up to 300 evaluations x O(A C_f n_q), with F = 33-36 shape fits + 48 CO grid fits; maps O(A L) per hypothesis; each bootstrap draw O(L n_z (38 + 2 n_z)) plus about 20 warm fits and 30 maps | O(A C_f n_q) per fit array (19 MB); O(A L) per map array (18 MB) | placement 3.6 s, 17 variants 84 s; survey pass 48 s simulated, 9-10 s of computing; decomposition 47 s on the full volume and 56-83 s on 163 s runs; draws 17-24 s each (L); whole check 36 min alone (P), 49 min and 1.49 GB in the logged rerun (L) | inverse-sixth-power and sphere sums over atoms x columns x nodes inside `least_squares` |
+| 8. Environment (`env.py`) | step = the move (stage 2) + the reward O(C n_z + M log M + L_mol log M); the reward is recomputed from all columns each step, so an episode's rewards cost O(C^2 n_z + C L_mol log M); reset = stage 3 | O(V) + the reference + O(C n_z) column buffers (doubled when full) | column move 55-70 ms; 32-height step column 150-165 ms; reward 1-6 ms (2.0-3.7 ms below 120 columns, 5-6 ms at 416-436); reset 1.7 s; the 163 s episode about 32 s; 1.5-1.8 GB with a fresh benchmark run in the same process (E) | the move's simulator calls; for the reward, Delaunay triangulation and point location at 26,296 pixels |
+
+**How a full run scales.**
+
+- *The 163 s headline* (1 Å grid, 0.25 s columns, 36 corner columns of 0.5 s): 3.47 + 400 x 0.347 + 36 x 0.587 = 163.5 s simulated and about 63,900 simulator calls (C), with about 32 s of computing, 2.4 s of it the estimate (E). Computing is about a fifth of acquisition.
+- *Grid pitch.* Halving h quadruples G: at 0.25 s columns, 2 / 1 / 0.5 Å give 59.3 / 163.5 / 580.2 s (C). Column computing scales the same way. The lateral model does not: 1.6 to 2.6 s from 10^2 to 40^2 columns (M), because at n <= 40 its cost is the likelihood search at each height, not the O(n^3) factorisations.
+- *Column duration.* 0.25 to 0.5 s takes 163.5 to 261.0 s on the 1 Å grid and 580.2 to 970.4 s on the 0.5 Å grid (C). The number of calls is fixed and the fit costs 1.3 ms at any duration (M), so computing barely changes.
+- *Number of columns.* Everything per column is linear on both clocks, except the environment's reward, recomputed from all columns at each step: about quadratic, 3.4 s summed over 436 columns (M).
+- *Heights.* n_z costs no acquisition time, because the lattice heights are read off each fitted curve. Computing grows linearly with n_z in the lateral model and quadratically in the conversion, scoring and energy error bars (O(L n_z^2)); memory grows as O(L n_z), 32 MB per float64 field at n_z = 100.
+- *Drift tracking* adds 5.4 s once and 1.6 s per check; the interval doubles from 4 s to 256 s, so a run of a few minutes makes O(log T) checks. The tracked headline takes 178 s (P).
+
+**What limits memory.**
+
+- *The stored volume*: 200 x 200 x 3,001 values x 2 channels x 4 bytes = 960 MB, read whole by each process. Processes do not share it, so each benchmark worker holds about 1.2 GB; five workers swapped on a 16 GB machine and took 4.7 h for a suite that three finish in 9 minutes (P).
+- *Lattice fields* are O(L n_z): 32 MB per float64 [200, 200, 100] array. The reference keeps three, the lateral model's output four.
+- *Call histories* grow with every call and are never trimmed: about 920 bytes per call, about 59 MB for the 163 s run (M).
+- *Peaks*: 1.5-1.8 GB per process for an episode plus a fresh run (E), 1.49 GB for the decomposition check (L); `check_env.py` fails any child above 2.0 GB.
+
+Code locations for each claim: simulator lookup `vendor/TipVoxel/TipVoxel_1_1.py` (searchsorted and the 2x2x2 hyperslab) and `probe_dynamics.py` (one lookup per right-hand side); column fit `observer.fit_curve` and `observer.whiten` (banded Cholesky); calibration `instrument.calibrate` and `observer.calibrate_dynamics`; conversion `pes.conversion_matrices`; lateral model `lateral_model` (separable kernel eigendecompositions, Nelder-Mead, error-bar contraction); scoring and the k-d tree `reference.py`; decomposition `decompose.py` and `study_apex_tail.py` (fit step 8, at most 300 evaluations, CO grid 3 x 4); environment `env.py` (column buffers, reward).
+
+## 6. Supporting artefacts
 
 | Path | Contents |
 |---|---|
-| `ps35/fast_reader.py` | TipVoxel on an in-memory volume: identical readings, 23-34 times faster |
-| `ps35/observer.py`, `ps35/noise.py` | equations (1) and (2), column and pass fits with error bars; thermal, oscillator and detector noise |
-| `ps35/instrument.py`, `ps35/drift.py` | the only door to the simulator: rules, self-calibration, moves, drift measured from the current and corrected |
-| `ps35/pes.py`, `ps35/reference.py` | frequency shift to force and energy; the reference PES, the scores and the organizers' pipeline |
-| `ps35/strategies.py`, `ps35/lateral_model.py` | acquisition policies (step and wait, fitted columns, modelled columns) and the lateral model |
-| `ps35/benchmark.py`, `ps35/benchmark_figure.py` | every policy under the same rules, cached runs, equal-error comparisons, figures |
-| `ps35/twin.py`, `ps35/locate_molecule.py` | synthetic volumes with known parts; molecule placement from the current |
-| `ps35/study_apex_tail.py`, `ps35/decompose.py` | the apex-tail study and the decomposition into labelled hypotheses |
-| `ps35/env.py` | the benchmark as a step-by-step environment |
-| `ps35/check_*.py` | one check per piece; each prints pass or fail |
-| `data/copc_geometry/`, `data/copc_source/` | CoPc coordinates rebuilt from two COD crystal structures |
+| `results/benchmark/runs.csv` | every current benchmark run (834 rows): case, policy, settings, seed, simulated and computing time, simulator calls, calibrated Q and τ, frequency-shift and energy errors, error-bar coverage, drift-tracking statistics, and the truth scores on generated volumes |
+| `results/benchmark/summary.json` | the standard suite: floors, the organizers' baseline, per-case comparisons |
+| `results/benchmark/robustness_summary.json` | the robustness sweep: per-case rankings, equal-error gains, seed ranges |
+| `results/decomposition/real.json` | the apex hypotheses on the full volume, every error component, placement variants |
+| `results/decomposition/real_fast_163s.json` | the same from the 163 s run plus its survey |
+| `results/decomposition/twins.json` | the decomposition on the three synthetic twins against their truth |
+| `results/checks/*.log` | the output of each piece's check script, each ending in its pass line |
+| `figures/pipeline/*.png` | the end-to-end figures above (`ps35/make_readme_figures.py`) |
+| `figures/*.png` | the benchmark, robustness, apex-tail, decomposition and environment figures |
+| `data/copc_geometry/copc.xyz`, `data/copc_source/*.cif` | the molecule's coordinates and the two crystal structures they come from |
 
-## Reproduce
+Every check was run on 17 Dec from the final code (the decomposition check's log is its run of 16 Dec, 22:21-23:11, after the substrate fix). Time is wall-clock, memory the peak resident size reported by `/usr/bin/time -l`.
+
+| Check | What it verifies | Result | Time | Peak memory |
+|---|---|---|---|---|
+| `check_fast_reader.py` | FastSimulator gives readings identical to TipVoxel's own Simulator | identical readings | 19 s | 1.10 GB |
+| `check_noise.py` | the noise model reproduces the three published noise formulas within 2% | all checks passed | 1 s | 0.23 GB |
+| `check_instrument.py` | column and pass accuracy and error bars on the simulator; self-calibration | all checks passed | 29 s | 1.12 GB |
+| `check_pes.py` | the exact forward model and conversion on 150 meV test wells; a simulator column's energy | all checks passed | 5 s | 1.13 GB |
+| `check_drift.py` | drift velocity and corrected errors for drift from 0 to 5e-3 Å/s | all checks passed | 183 s | 1.12 GB |
+| `check_reference.py` | the reference PES against the stored curves, the audit and the organizers' pipeline | all checks passed | 8 s | 2.25 GB |
+| `check_strategies.py` | the policies' error bars and time predictions | all checks passed | 103 s | 1.76 GB |
+| `check_twin.py` | the synthetic twins' format, forward model, parts and determinism | all checks passed | 31 s | 1.71 GB |
+| `check_locate_molecule.py` | molecule placement from the current on twins and the real volume | all checks passed (117 s) | 117 s | 0.17 GB |
+| `check_lateral_model.py` | the lateral model against interpolation; every run scored with the corner substrate curve | all checks passed | 22 s | 2.55 GB |
+| `check_benchmark.py` | the cache, scoring, equal-error comparisons and figures | all checks passed | 73 s | 3.28 GB |
+| `check_decompose.py` | the decomposition reproduces the apex-tail study; rebuilt runs equal their cached scores | all checks passed (82 checks) | 2,959 s | 1.49 GB |
+| `check_env.py` | the environment reproduces the benchmark run for run; rules, leaks and costs | all checks passed (46 checks) | 515 s | 1.76 GB |
+
+## 7. Reproduce
 
 ```bash
 git clone https://github.com/yunusedogan/TipVoxel vendor/TipVoxel
@@ -88,17 +399,44 @@ python3.11 -m venv .venv
 .venv/bin/pip install -r requirements-lock.txt
 ```
 
-Download `CoPc_Current_FrequencyShift_clean.h5` from [Zenodo 25105350](https://doi.org/10.5281/zenodo.25105350) into `data/zenodo_25105350/`. Run everything from the repository root with `.venv/bin/python -I`:
+Download `CoPc_Current_FrequencyShift_clean.h5` from [Zenodo 25105350](https://doi.org/10.5281/zenodo.25105350) into `data/zenodo_25105350/`. Run everything from the repository root with `.venv/bin/python -I`. Setting `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` and `VECLIB_MAXIMUM_THREADS` to 2 keeps each process near one core pair.
 
-```bash
-.venv/bin/python -I ps35/check_instrument.py
-.venv/bin/python -I ps35/benchmark.py --report
-.venv/bin/python -I ps35/decompose.py
-.venv/bin/python -I ps35/check_env.py --quick
-```
+| Step | Command | Cost |
+|---|---|---|
+| Twins (synthetic volumes) | `ps35/twin.py --name twin_sphere --preset sphere` (also `pyramid`, `pyramid_tail`) | 25-40 s and 1.5 GB each |
+| Benchmark suites | `ps35/benchmark.py`, `--suite model`, `--suite robustness --seeds 1 2 3` | the standard suite took 170 minutes of computing |
+| Benchmark report and figures | `ps35/benchmark.py --report` | seconds, from the cache |
+| Decomposition | `ps35/decompose.py` | about 36 minutes with every draw |
+| Figures in this README | `ps35/make_readme_figures.py` | 50 s, 1.45 GB |
+| Result tables | `ps35/export_results.py` | seconds |
+| Checks | `ps35/check_<piece>.py` | see the table in section 6 |
+| Environment check | `ps35/check_env.py` (`--quick` for a short version) | about 9 minutes (2-3 with `--quick`) |
 
-The reference (`data/derived/reference.npz`) is built on first use. The synthetic volumes are generated with `ps35/twin.py --name twin_pyramid --preset pyramid` (presets `sphere`, `pyramid`, `pyramid_tail`). Everything the scripts generate (the benchmark's run records in `data/derived/benchmark/`, the decomposition results in `data/derived/decomposition/`, the reference and the twins) is regenerated locally and not stored here. Each process needs up to about 2 GB of memory.
+The reference (`data/derived/reference.npz`) is built on first use. Generated data (the benchmark cache, the decomposition outputs, the twins) stays in `data/` and is not stored in this repository. Most scripts need up to about 2 GB of memory; `check_benchmark.py`, which runs the benchmark inside its own process, peaks at 3.3 GB.
 
-## Status
+## 8. Limitations and open questions
 
-Status on 17 Dec: pieces 1-9 are built and checked, together with the robustness sweep and the substrate fix. The environment (piece 10) is built, and its check passes. Still to come: the notebook, the summary and the video.
+- **Apex against tip body is not resolved by the data.** The spread between hypotheses (46 meV per pixel) is set by how apex and tip body are defined, and no twin yet reproduces the real regime: an on-axis r⁻⁶ source of about 50 eV Å⁶ shared between a CO and the metal behind it. Gate 3 as written is not met.
+- **Energy error bars are conservative.** They are about 2.5-3 times the actual error, because the field term counts white scatter in full. The extra corner columns keep a +0.6 meV bias from the column fit at 7.5-10 Å.
+- **The noise model is white across the surface.** The real file's noise is correlated across the surface and 1.2-1.3 times larger above 6 Å. Step and wait reads thermal noise only in this model, so every gain leans towards it.
+- **Drift was tested in one direction**, and tracking is what keeps the corner columns, measured last, where they were asked.
+- **The environment scores free agents with interpolated columns.** The lateral model needs a grid, and no scattered-column estimator exists yet. Step-column error bars are read noise only.
+- **Simulator loopholes we do not use.** Without noise the dwell can shrink to nothing, and `reset` returns true values for free. Every result here is under the noise model with a single reset.
+
+## 9. Repository layout
+
+| Path | Contents |
+|---|---|
+| `ps35/fast_reader.py` | TipVoxel on an in-memory volume: identical readings, 23-34 times faster |
+| `ps35/observer.py`, `ps35/noise.py` | equations (1) and (2), column and pass fits with error bars; the noise model |
+| `ps35/instrument.py`, `ps35/drift.py` | the only door to the simulator: rules, self-calibration, moves, drift correction |
+| `ps35/pes.py`, `ps35/reference.py` | frequency shift to force and energy; the reference PES, the scores, the organizers' pipeline |
+| `ps35/strategies.py`, `ps35/lateral_model.py` | acquisition policies and the lateral Gaussian-process model |
+| `ps35/benchmark.py`, `ps35/benchmark_figure.py` | every policy under the same rules, cached runs, equal-error comparisons, figures |
+| `ps35/twin.py`, `ps35/locate_molecule.py`, `ps35/make_copc_geometry.py` | synthetic volumes with known parts; molecule placement; molecule geometry |
+| `ps35/study_apex_tail.py`, `ps35/decompose.py` | the apex-tail study and the decomposition into labelled hypotheses |
+| `ps35/env.py` | the benchmark as a step-by-step environment |
+| `ps35/audit_dataset.py`, `ps35/dynamics_probe.py`, `ps35/noise_study.py`, `ps35/study_adaptive_placement.py` | the measurements behind the plan's sections 2-5 |
+| `ps35/make_readme_figures.py`, `ps35/export_results.py` | the figures and result tables in this README |
+| `ps35/check_*.py` | one check per piece; each prints pass or fail |
+| `PS3.5_PLAN.md` | the research log: plan, every result, decisions and open questions |

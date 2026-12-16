@@ -19,9 +19,12 @@ What they share, so that only the way of measuring differs between them:
 - A few extra columns inside the corner squares, because the substrate curve is defined as the
   mean over those squares and a sparse grid puts at most one position in each.
 - The same way from grid to lattice: cubic interpolation across the surface.
-- The same error bars: the measurement noise carried to the lattice, plus the difference
-  between cubic and linear interpolation as a measure of what the grid cannot resolve. They
-  do not include the pixel noise of the stored volume, which no grid can predict.
+- The same error bars: the measurement noise carried to the lattice, plus what the grid cannot
+  resolve. The second part is found by cross-validation: every measured column is predicted
+  from its neighbours in the same row and in the same column, and what is left over, beyond
+  the measurement noise, is taken as the error of predicting any unmeasured position at that
+  height. It covers structure finer than the grid and the pixel noise of the stored volume
+  alike, and it is one number per height, the same over molecule and bare gold.
 """
 import math
 import os
@@ -32,6 +35,7 @@ import numpy as np
 from scipy.interpolate import Akima1DInterpolator, RectBivariateSpline
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from lateral_model import estimate_volume, unresolved_variance  # noqa: E402
 
 # The heights the experimenters measured, up to 10 A: 0.1 A apart below 1 A, coarser above.
 EXPERIMENT_HEIGHTS = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.25, 2.5, 3.0, 3.25, 3.5, 3.75,
@@ -59,6 +63,8 @@ class Estimate:
     settle_s: float           # the part of it charged for lateral settling
     n_calls: int
     settings: dict = field(default_factory=dict)
+    energy_std: np.ndarray = None   # standard deviation (meV) of the molecule-specific energy at the closest plane, [y, x], if the policy has one
+    info: dict = field(default_factory=dict)   # what the policy learned on the way (for reports, not for scoring)
 
     @property
     def free_jump_time_s(self):
@@ -115,9 +121,9 @@ def to_lattice(xs, ys, values, lattice, order=3):
 
 def lattice_estimate(xs, ys, values, stds, lattice):
     """Frequency shift and its standard deviation on the lattice, from values and noise on a regular grid."""
-    cubic, linear = to_lattice(xs, ys, values, lattice, 3), to_lattice(xs, ys, values, lattice, 1)
+    df = to_lattice(xs, ys, values, lattice, 3)
     noise = to_lattice(xs, ys, stds, lattice, 1)
-    return cubic, np.sqrt(noise ** 2 + (cubic - linear) ** 2)
+    return df, np.sqrt(noise ** 2 + unresolved_variance(values, stds))
 
 
 # --- policies -------------------------------------------------------------------------------
@@ -137,6 +143,13 @@ class GridPolicy:
     def column_time_s(self, settle_s):
         raise NotImplementedError
 
+    def extra_column(self, instrument, x, y, heights):
+        """A column in a corner square, for the substrate curve. By default like any other."""
+        return self.column(instrument, x, y, heights)
+
+    def extra_time_s(self, settle_s):
+        return self.column_time_s(settle_s)
+
     def settings(self):
         return dict(pitch=self.pitch, corner_columns=self.corner_columns)
 
@@ -148,7 +161,7 @@ class GridPolicy:
 
     def expected_time_s(self, bounds, lattice, settle_s=0.045):
         xs, ys, extra = self.positions(bounds, lattice)
-        return CALIBRATION_S + (len(xs) * len(ys) + len(extra)) * self.column_time_s(settle_s)
+        return CALIBRATION_S + len(xs) * len(ys) * self.column_time_s(settle_s) + len(extra) * self.extra_time_s(settle_s)
 
     def run(self, instrument, lattice):
         xs, ys, extra = self.positions(instrument.bounds, lattice)
@@ -157,49 +170,70 @@ class GridPolicy:
         instrument.calibrate()
         values, stds = np.empty((len(ys), len(xs), len(heights))), np.empty((len(ys), len(xs), len(heights)))
         corner_curves, measured = [], []
+        self.extra_curves, self.extra_stds = [], []
         for j, i in serpentine(xs, ys):
             values[j, i], stds[j, i] = self.column(instrument, float(xs[i]), float(ys[j]), heights)
             measured.append((float(xs[i]), float(ys[j])))
             if in_corner(lattice, xs[i], ys[j]):
                 corner_curves.append(values[j, i])
         for x, y in extra:
-            curve, _ = self.column(instrument, x, y, heights)
+            curve, curve_std = self.extra_column(instrument, x, y, heights)
             measured.append((x, y))
             corner_curves.append(curve)
+            self.extra_curves.append(curve)
+            self.extra_stds.append(curve_std)
+        # what was measured, kept so that a run can be scored again with a changed estimate and no simulator (benchmark.rescore)
+        self.last_columns = dict(xs=np.asarray(xs), ys=np.asarray(ys), values=values, stds=stds, corner_curves=np.array(corner_curves),
+                                 extra_curves=np.array(self.extra_curves), extra_stds=np.array(self.extra_stds), measured_xy=np.array(measured),
+                                 sensor=np.array([instrument.f0_hz, instrument.stiffness_n_per_m, instrument.amplitude_pm]))
+        df, std, substrate, energy_std, info = self.estimate(instrument, xs, ys, values, stds, lattice, corner_curves)
+        return Estimate(self.name, df, std, substrate, np.array(measured), instrument.elapsed_s, instrument.settle_s, instrument.n_calls,
+                        dict(self.settings(), n_positions=len(measured), grid=(len(xs), len(ys))), energy_std, info)
+
+    def estimate(self, instrument, xs, ys, values, stds, lattice, corner_curves):
+        """From the grid of columns to the lattice: (frequency shift, its standard deviation, substrate curve, energy std or None, info)."""
         df, std = lattice_estimate(xs, ys, values, stds, lattice)
         if corner_curves:
             substrate = np.mean(corner_curves, axis=0)
         else:  # no column in any corner square: fall back on the interpolated values there
             substrate = df[lattice.corner_mask].mean(axis=0)
-        return Estimate(self.name, df, std, substrate, np.array(measured), instrument.elapsed_s, instrument.settle_s, instrument.n_calls,
-                        dict(self.settings(), n_positions=len(measured), grid=(len(xs), len(ys))))
+        return df, std, substrate, None, {}
 
 
 class StepAndWait(GridPolicy):
     """At every grid position, step through the heights; at each, wait and then read the PLL's frequency.
 
     heights: where to read (default: the experimenters' own planes up to 10 A). wait_s: time
-    given to stage and loop after each step. read_s: averaging time of the reading. Between the
-    heights read, the curve is the experimenters' interpolation (modified Akima).
+    given to stage and loop after each step. read_s: averaging time of the reading, on average
+    over the heights. Between the heights read, the curve is the experimenters' interpolation
+    (modified Akima).
+    top_share: the fraction of the total read time given to the heights in proportion to their
+    weight in the energy integral (height times the spacing of the heights around it); the
+    rest is shared equally. The same idea as FittedColumns' top_share, so that the two methods
+    can be compared with the same allocation.
     """
 
     name = "step and wait"
 
-    def __init__(self, pitch, heights=EXPERIMENT_HEIGHTS, wait_s=0.1, read_s=0.03, corner_columns=2):
+    def __init__(self, pitch, heights=EXPERIMENT_HEIGHTS, wait_s=0.1, read_s=0.03, top_share=0.0, corner_columns=2):
         super().__init__(pitch, corner_columns)
         self.heights, self.wait_s, self.read_s = np.sort(np.asarray(heights, dtype=float)), float(wait_s), float(read_s)
+        self.top_share = float(top_share)
+        n = len(self.heights)
+        weight = self.heights * np.gradient(self.heights)
+        self.reads = np.maximum(self.read_s * n * ((1.0 - self.top_share) / n + self.top_share * weight / weight.sum()), 1e-3)
         self._descend = False  # the tip is at the closest plane after calibration, so the first column goes up
 
     def settings(self):
-        return dict(super().settings(), n_heights=len(self.heights), wait_s=self.wait_s, read_s=self.read_s)
+        return dict(super().settings(), n_heights=len(self.heights), wait_s=self.wait_s, read_s=self.read_s, top_share=self.top_share)
 
     def column_time_s(self, settle_s):
-        return settle_s + len(self.heights) * (self.wait_s + self.read_s)
+        return settle_s + len(self.heights) * self.wait_s + float(self.reads.sum())
 
     def column(self, instrument, x, y, heights):
-        order = self.heights[::-1] if self._descend else self.heights
+        order = range(len(self.heights) - 1, -1, -1) if self._descend else range(len(self.heights))
         self._descend = not self._descend
-        readings = {float(z): instrument.point(x, y, float(z), self.wait_s, self.read_s) for z in order}
+        readings = {float(self.heights[k]): instrument.point(x, y, float(self.heights[k]), self.wait_s, float(self.reads[k])) for k in order}
         shift = np.array([readings[float(z)].shift_hz for z in self.heights])
         std = np.array([readings[float(z)].std_hz for z in self.heights])
         inside = np.clip(heights, self.heights[0], self.heights[-1])
@@ -207,21 +241,91 @@ class StepAndWait(GridPolicy):
 
 
 class FittedColumns(GridPolicy):
-    """At every grid position, one fitted descent or ascent over 0..z_hi in `duration` seconds (Instrument.column)."""
+    """At every grid position, one fitted descent or ascent over 0..z_hi in `duration` seconds (Instrument.column).
+
+    top_share: the fraction of each column's time spent in proportion to height, for the energy;
+    0 is the plain exponential descent, which serves the frequency shift near the surface.
+    """
 
     name = "fitted columns"
 
-    def __init__(self, pitch, duration=0.5, z_hi=10.0, hold_s=0.02, corner_columns=2):
+    def __init__(self, pitch, duration=0.5, z_hi=10.0, hold_s=0.02, top_share=0.0, corner_columns=2, n_basis=24):
         super().__init__(pitch, corner_columns)
-        self.duration, self.z_hi, self.hold_s = float(duration), float(z_hi), float(hold_s)
+        self.duration, self.z_hi, self.hold_s, self.top_share = float(duration), float(z_hi), float(hold_s), float(top_share)
+        self.n_basis = int(n_basis)
 
     def settings(self):
-        return dict(super().settings(), duration=self.duration, z_hi=self.z_hi, hold_s=self.hold_s)
+        return dict(super().settings(), duration=self.duration, z_hi=self.z_hi, hold_s=self.hold_s, top_share=self.top_share)
 
     def column_time_s(self, settle_s):
-        return settle_s + self.duration + 1.5 * self.hold_s  # a hold at the bottom of every column, and at the top of every ascent
+        """Mean of a descent and an ascent, which alternate; the ascent's top hold depends on how far the stage lags."""
+        from observer import glide_commands
+        tau = settle_s / 3.0   # the settling charge is three stage time constants
+        total = sum(sum(glide_commands(self.z_hi, self.duration, 100, tau, direction=d, hold_s=self.hold_s, top_hold_s=self.hold_s,
+                                       top_share=self.top_share)[1]) for d in ("down", "up"))
+        return settle_s + 0.5 * total
 
     def column(self, instrument, x, y, heights):
-        result = instrument.column(x, y, z_hi=self.z_hi, duration=self.duration, hold_s=self.hold_s)
+        result = instrument.column(x, y, z_hi=self.z_hi, duration=self.duration, hold_s=self.hold_s, top_share=self.top_share,
+                                   n_basis=self.n_basis)
         inside = np.clip(heights, 0.0, self.z_hi)
         return result.fit(inside), result.fit.std(inside)
+
+
+
+class ModelledColumns(FittedColumns):
+    """Fitted columns on a regular grid, combined by a model across the surface instead of interpolation.
+
+    The acquisition is that of FittedColumns. The difference is what is done with the columns:
+    at every height a Gaussian process across the surface (lateral_model.SurfaceStack) learns
+    from the columns themselves how smooth the field is at that height and how noisy the
+    columns are. Near the surface, where structure dwarfs noise, it interpolates. Higher up,
+    where the field is smooth, it averages over neighbouring columns, and that is what the
+    energy needs: it weights the upper heights most, and no single short column measures them
+    well. Short columns on a fine grid therefore do better than long columns on a coarse one.
+
+    Also reported, from the columns alone: for each pitch from the grid's own up, the height
+    below which a grid of that pitch would be too coarse (`info["too_coarse_below"]`). They are
+    not used to steer the acquisition: columns of different heights were tried and gain nothing.
+    """
+
+    name = "columns with lateral model"
+
+    def __init__(self, pitch, duration=0.25, z_hi=10.0, hold_s=0.02, top_share=0.25, n_basis=24, corner_columns=3, corner_duration=0.5):
+        """n_basis: functions per column curve. A more flexible fit (40 to 64) halves the columns' bias near
+        1-2 A, but it costs more noise than the model recovers at these durations and over-states its own
+        error bars, so the standard 24 is kept.
+        corner_columns: per side of each corner square, extra columns for the substrate curve (3 gives 36),
+        measured for corner_duration seconds each with half of the time weighted to the upper heights. The
+        substrate curve shifts every energy by the same amount, so it is worth a few seconds of its own."""
+        super().__init__(pitch, duration, z_hi, hold_s, top_share, corner_columns=corner_columns, n_basis=n_basis)
+        self.corner_duration = float(corner_duration)
+
+    def settings(self):
+        return dict(super().settings(), n_basis=self.n_basis, corner_duration=self.corner_duration)
+
+    def extra_column(self, instrument, x, y, heights):
+        result = instrument.column(x, y, z_hi=self.z_hi, duration=self.corner_duration, hold_s=self.hold_s, top_share=0.5, n_basis=self.n_basis)
+        inside = np.clip(heights, 0.0, self.z_hi)
+        return result.fit(inside), result.fit.std(inside)
+
+    def extra_time_s(self, settle_s):
+        from observer import glide_commands
+        total = sum(sum(glide_commands(self.z_hi, self.corner_duration, 100, settle_s / 3.0, direction=d, hold_s=self.hold_s, top_hold_s=self.hold_s,
+                                       top_share=0.5)[1]) for d in ("down", "up"))
+        return settle_s + 0.5 * total
+
+    def positions(self, bounds, lattice):
+        """The grid of FittedColumns, moved onto the lattice's own positions. Between them the simulator
+        interpolates the stored volume, which hides part of its pixel noise from the model."""
+        xs, ys, extra = super().positions(bounds, lattice)
+        snap = lambda axis, grid: np.unique(grid[np.argmin(np.abs(grid[None, :] - axis[:, None]), axis=1)])  # noqa: E731
+        return snap(xs, np.asarray(lattice.x)), snap(ys, np.asarray(lattice.y)), extra
+
+    def estimate(self, instrument, xs, ys, values, stds, lattice, corner_curves):
+        from pes import Sensor, conversion_matrices
+        sensor = Sensor(instrument.f0_hz, instrument.stiffness_n_per_m, instrument.amplitude_pm / 100.0)
+        heights, to_energy, _, _ = conversion_matrices(sensor, float(lattice.z[-1]))
+        row = to_energy[0] if len(heights) == len(lattice.z) and np.allclose(heights, lattice.z) else None
+        extra = dict(corner_values=np.array(self.extra_curves), corner_stds=np.array(self.extra_stds)) if self.extra_curves else {}
+        return estimate_volume(xs, ys, values, stds, lattice.x, lattice.y, lattice.z, lattice.corner_mask, row, self.pitch, **extra)

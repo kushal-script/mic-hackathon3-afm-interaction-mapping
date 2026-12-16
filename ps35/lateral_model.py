@@ -27,9 +27,13 @@ What this module provides.
    height the algebra factorises (Kronecker), so the fit and the prediction with its variance
    on 40,000 lattice positions cost milliseconds per height.
 
-Simplifications, stated: one noise level per height on a grid (columns of different length on
-the same grid are given their mean variance); the kernel is a product of one along x and one
-along y; hyperparameters are fitted height by height and then smoothed over height.
+5. Fine structure (`fine_structure`). What the smooth field leaves out at a column is partly real
+   structure finer than the grid; that part is interpolated back near the columns. Without it the
+   model lost to plain interpolation below 1 A on a 1 A grid.
+
+Simplifications, stated: one noise level per height on a grid; the kernel is a product of one
+along x and one along y; hyperparameters are fitted height by height, smoothed over height,
+and the length is not allowed to decrease with height.
 """
 import math
 
@@ -144,17 +148,20 @@ class SurfaceGP:
     """A Gaussian process across the surface at one height, on a rectangular grid with one noise level.
 
     Model: value = mean + smooth field (variance `signal`, Matern 5/2 of length `length` along
-    x times the same along y) + white part (variance `white`: structure and stored noise finer
-    than the grid) + measurement noise (variance given).
+    x times the same along y) + scatter that is independent from one position to the next
+    (variance `nugget`: the columns' measurement noise, and structure and stored noise finer
+    than the grid, together).
+    (A quadratic surface in place of the constant mean was tried and rejected: near the surface
+    it misbehaves at the corners, exactly where the substrate curve is read.)
     """
 
-    def __init__(self, xs, ys, values, noise_var, length, signal, white):
+    def __init__(self, xs, ys, values, length, signal, nugget):
         self.xs, self.ys = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
-        self.length, self.signal, self.white, self.noise_var = float(length), float(signal), float(white), float(noise_var)
+        self.length, self.signal, self.nugget = float(length), float(signal), float(nugget)
         self.mean = float(np.mean(values))
         self._lx, self._ux = self._eigen(self.xs, self.length)
         self._ly, self._uy = self._eigen(self.ys, self.length)
-        self._spectrum = self.signal * np.outer(self._ly, self._lx) + self.noise_var + self.white
+        self._spectrum = self.signal * np.outer(self._ly, self._lx) + self.nugget
         rotated = self._uy.T @ (values - self.mean) @ self._ux
         self._alpha = self._uy @ (rotated / self._spectrum) @ self._ux.T   # (K + noise)^-1 (values - mean), on the grid
 
@@ -164,8 +171,7 @@ class SurfaceGP:
         return np.maximum(lam, 0.0), u
 
     def predict(self, x, y):
-        """Mean and variance of the smooth field at every (y, x) of the given axes. The variance of a
-        stored value at a position not measured is this plus `white`."""
+        """Mean and variance of the smooth field at every (y, x) of the given axes."""
         kx, ky = matern52(np.asarray(x)[:, None] - self.xs[None, :], self.length), matern52(np.asarray(y)[:, None] - self.ys[None, :], self.length)
         mean = self.mean + self.signal * ky @ self._alpha @ kx.T
         bx, by = (kx @ self._ux) ** 2, (ky @ self._uy) ** 2
@@ -176,22 +182,32 @@ class SurfaceGP:
         """The smooth field at the grid's own positions."""
         return self.predict(self.xs, self.ys)[0]
 
+    def mean_variance(self, blocks):
+        """Variance of the smooth field's mean over a union of equally large rectangular blocks, each given as (x positions, y positions).
+        Unlike the variance at one position, this needs the covariance between positions; on a grid it still factorises."""
+        ax = [matern52(np.asarray(bx)[:, None] - self.xs[None, :], self.length).mean(axis=0) for bx, _ in blocks]
+        ay = [matern52(np.asarray(by)[:, None] - self.ys[None, :], self.length).mean(axis=0) for _, by in blocks]
+        rotated = sum(np.outer(self._uy.T @ y, self._ux.T @ x) for x, y in zip(ax, ay)) / len(blocks)
+        prior = np.mean([[matern52(np.asarray(b1[0])[:, None] - np.asarray(b2[0])[None, :], self.length).mean()
+                          * matern52(np.asarray(b1[1])[:, None] - np.asarray(b2[1])[None, :], self.length).mean() for b2 in blocks] for b1 in blocks])
+        return max(self.signal * float(prior) - self.signal ** 2 * float(np.sum(rotated ** 2 / self._spectrum)), 0.0)
 
-def _likelihood_fit(xs, ys, values, noise_var, lengths):
-    """Maximum-likelihood length, signal variance and white variance at one height. Returns (length, signal, white)."""
+
+def _likelihood_fit(xs, ys, values, lengths):
+    """Maximum-likelihood length, signal variance and nugget at one height. Returns (length, signal, nugget)."""
     centred = values - np.mean(values)
     total = max(float(np.var(centred)), 1e-30)
-    best = (np.inf, lengths[0], total, 0.0)
+    best = (np.inf, lengths[0], total, total)
     for length in lengths:
         lx, ux = SurfaceGP._eigen(xs, length)
         ly, uy = SurfaceGP._eigen(ys, length)
         spectrum, power = np.outer(ly, lx), (uy.T @ centred @ ux) ** 2
 
         def cost(p):
-            variance = math.exp(p[0]) * spectrum + noise_var + math.exp(p[1])
+            variance = math.exp(p[0]) * spectrum + math.exp(p[1])
             return 0.5 * float(np.sum(power / variance + np.log(variance)))
 
-        for start in ((math.log(total), math.log(0.05 * total + 1e-30)), (math.log(0.2 * total), math.log(0.5 * total + 1e-30))):
+        for start in ((math.log(total), math.log(0.05 * total)), (math.log(0.2 * total), math.log(0.5 * total))):
             result = minimize(cost, start, method="Nelder-Mead", options=dict(xatol=1e-2, fatol=1e-4, maxiter=150))
             if result.fun < best[0]:
                 best = (float(result.fun), float(length), math.exp(result.x[0]), math.exp(result.x[1]))
@@ -199,10 +215,22 @@ def _likelihood_fit(xs, ys, values, noise_var, lengths):
 
 
 class SurfaceStack:
-    """Gaussian processes at a stack of heights on one grid, with hyperparameters fitted at each height and smoothed over height."""
+    """Gaussian processes at a stack of heights on one grid, with hyperparameters fitted at each height and smoothed over height.
+
+    The scatter between neighbouring positions (`nugget`) is fitted, not taken from the columns'
+    own error bars, so the estimate itself does not depend on how well those bars are calibrated.
+    The bars are needed for one thing: to say how much of that scatter is the stored volume's own
+    (`white`: what a position not measured will also show) and how much is measurement noise
+    (which it will not). white = nugget - reported noise. This is right only as far as the
+    reported noise is: it holds for the standard column fit, whose bars cover 92-97%
+    (check_instrument.py); a more flexible fit over-states its noise and would need its own
+    calibration. Calibrating at the top heights was tried and rejected: the scatter there is
+    10-40% above the reported noise because of the stored volume's pixel noise, not because the
+    bars are wrong.
+    """
 
     def __init__(self, xs, ys, values, noise_var, n_lengths=9, smooth=5):
-        """values: [ys, xs, z]. noise_var: measurement variance, per height [z] or per sample [ys, xs, z] (its mean per height is used)."""
+        """values: [ys, xs, z]. noise_var: the columns' reported measurement variance, per height [z] or per sample [ys, xs, z] (its mean per height is used)."""
         self.xs, self.ys = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
         values = np.asarray(values, dtype=float)
         noise = np.asarray(noise_var, dtype=float)
@@ -210,13 +238,23 @@ class SurfaceStack:
         pitch = float(min(np.min(np.diff(self.xs)), np.min(np.diff(self.ys))))
         span = float(max(self.xs[-1] - self.xs[0], self.ys[-1] - self.ys[0]))
         lengths = np.geomspace(0.75 * pitch, max(0.6 * span, 3.0 * pitch), n_lengths)
-        fitted = np.array([_likelihood_fit(self.xs, self.ys, values[:, :, k], self.noise_var[k], lengths) for k in range(values.shape[2])])
-        logs = np.log(np.maximum(fitted, 1e-30))
-        if smooth > 1 and values.shape[2] >= smooth:
+        n_z = values.shape[2]
+        fitted = np.array([_likelihood_fit(self.xs, self.ys, values[:, :, k], lengths) for k in range(n_z)])
+        log_length = np.log(fitted[:, 0])
+        if smooth > 1 and n_z >= smooth:
+            log_length = median_filter(log_length, size=smooth, mode="nearest")
+        # A field can only get smoother with height. Left free, the fit at the top heights, where little signal is left,
+        # sometimes picks a short length with a tiny amplitude; that flattens the field there and pulls bare gold
+        # towards the frame's mean. So the length is not allowed to fall with height, and the amplitudes are refitted.
+        length = np.exp(np.maximum.accumulate(log_length))
+        refitted = np.array([_likelihood_fit(self.xs, self.ys, values[:, :, k], [length[k]]) for k in range(n_z)])
+        logs = np.log(np.maximum(refitted[:, 1:], 1e-30))
+        if smooth > 1 and n_z >= smooth:
             logs = median_filter(logs, size=(smooth, 1), mode="nearest")
-        self.length, self.signal, self.white = np.exp(logs).T
-        self.layers = [SurfaceGP(self.xs, self.ys, values[:, :, k], self.noise_var[k], self.length[k], self.signal[k], self.white[k])
-                       for k in range(values.shape[2])]
+        self.length = length
+        self.signal, self.nugget = np.exp(logs).T
+        self.white = np.maximum(self.nugget - self.noise_var, 0.0)
+        self.layers = [SurfaceGP(self.xs, self.ys, values[:, :, k], self.length[k], self.signal[k], self.nugget[k]) for k in range(n_z)]
         self.values = values
 
     def predict(self, x, y):
@@ -227,6 +265,10 @@ class SurfaceStack:
     def residuals(self):
         """Measured values minus the smooth field at the samples, [ys, xs, z]: what the model calls noise."""
         return self.values - np.stack([layer.at_samples() for layer in self.layers], axis=2)
+
+    def mean_variance(self, blocks):
+        """Per height, the variance of the smooth field's mean over a union of rectangular blocks (see SurfaceGP.mean_variance)."""
+        return np.array([layer.mean_variance(blocks) for layer in self.layers])
 
 
 def fine_structure(stack, x, y, z, upper_fraction=0.5):
@@ -277,3 +319,82 @@ def height_correlation(residuals):
     cov = flat.T @ flat / max(len(flat) - 1, 1)
     scale = np.sqrt(np.maximum(np.diag(cov), 1e-30))
     return cov / np.outer(scale, scale)
+
+
+# --- from a grid of columns to the volume -------------------------------------------------------
+def corner_blocks(x, y, corner_mask):
+    """The corner squares of a lattice as rectangular blocks (x positions, y positions)."""
+    rows, cols = np.where(corner_mask.any(axis=1))[0], np.where(corner_mask.any(axis=0))[0]
+
+    def halves(indices):
+        cut = int(np.argmax(np.diff(indices))) + 1
+        return indices[:cut], indices[cut:]
+
+    return [(x[c], y[r]) for r in halves(rows) for c in halves(cols)]
+
+
+def estimate_volume(xs, ys, values, stds, x, y, z, corner_mask, to_energy_row=None, pitch=None, corner_values=None, corner_stds=None):
+    """The volume from a regular grid of full columns.
+
+    xs, ys: grid axes. values, stds: [ys, xs, z] columns and their error bars at heights z.
+    x, y: lattice axes; corner_mask [y, x]: the squares whose mean is the substrate curve.
+    to_energy_row: the row of the conversion that gives the energy at the closest plane (meV per Hz at each height), for energy error bars.
+    corner_values, corner_stds: [n, z] extra columns measured inside the corner squares, if any. The substrate curve is then the
+    precision-weighted mean of two estimates: the model's mean over the corner squares, and the plain mean of these columns.
+    Returns (df [y, x, z], std [y, x, z], substrate_df [z], energy_std [y, x] or None, info).
+
+    std is that of a stored value at a position not measured: the smooth field's uncertainty plus
+    the white part. energy_std is that of the molecule-specific energy at the closest plane: the
+    same uncertainty at the position, and that of the substrate curve, each carried through the
+    conversion with the correlation over height that the model's residuals show. It is on the
+    wide side by construction: the white part is counted in full, as if all of it were real
+    structure, although some of it is pixel noise that a smoothed reference does not contain.
+    Counting only the smooth field's uncertainty covered too little (about half).
+    """
+    values, stds = np.array(values, dtype=float), np.array(stds, dtype=float)
+    # a column whose own error bar at a height is far above its neighbours' is not trusted there
+    typical = np.median(stds, axis=(0, 1))
+    doubtful = stds > 5.0 * typical
+    if doubtful.any():
+        padded = np.pad(values, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        around = np.median(np.stack([padded[1 + dj:padded.shape[0] - 1 + dj, 1 + di:padded.shape[1] - 1 + di]
+                                     for dj in (-1, 0, 1) for di in (-1, 0, 1) if (dj, di) != (0, 0)]), axis=0)
+        values[doubtful] = around[doubtful]
+        stds[doubtful] = np.broadcast_to(typical, stds.shape)[doubtful]
+    noise_var = np.median(stds ** 2, axis=(0, 1))
+    stack = SurfaceStack(xs, ys, values, noise_var)
+    df, var = stack.predict(x, y)
+    fine, fine_share, white_floor = fine_structure(stack, x, y, z)
+    df = df + fine
+    std = np.sqrt(var + stack.white)
+    substrate = df[corner_mask].mean(axis=0)
+    substrate_var = stack.mean_variance(corner_blocks(np.asarray(x), np.asarray(y), corner_mask))
+    n_corner = 0 if corner_values is None else len(corner_values)
+    if n_corner:
+        own_var = (np.median(np.asarray(corner_stds) ** 2, axis=0) + stack.white) / n_corner   # each column: its noise and its position's white part
+        weight = substrate_var / np.maximum(substrate_var + own_var, 1e-30)                   # the weight of the extra columns' mean
+        substrate = (1.0 - weight) * substrate + weight * np.mean(corner_values, axis=0)
+        substrate_var = substrate_var * own_var / np.maximum(substrate_var + own_var, 1e-30)
+    energy_std = None
+    if to_energy_row is not None:
+        rho = height_correlation(stack.residuals())
+        field = np.sqrt(var + stack.white) * to_energy_row
+        offset = np.sqrt(substrate_var) * to_energy_row
+        energy_std = np.sqrt(np.maximum(np.einsum("yxi,ij,yxj->yx", field, rho, field), 0.0) + max(float(offset @ rho @ offset), 0.0))
+    # which pitch would be too coarse below which height, judged from the columns alone
+    too_coarse, step = {}, 1
+    pitch = float(np.median(np.diff(xs))) if pitch is None else float(pitch)
+    while len(xs[::step]) >= 5 and len(ys[::step]) >= 5:
+        coarse, coarse_std = values[::step, ::step], stds[::step, ::step]
+        too_coarse[f"{pitch * step:g}"] = tier_height(z, unresolved_variance(coarse, coarse_std), np.mean(coarse_std ** 2, axis=(0, 1)))
+        step *= 2
+    at = lambda h: int(np.argmin(np.abs(np.asarray(z) - h)))  # noqa: E731
+    info = dict(too_coarse_below=too_coarse, n_doubtful=int(doubtful.sum()), n_corner_columns=int(n_corner),
+                length_a={f"{h:g}": float(stack.length[at(h)]) for h in (0.0, 1.0, 3.0, 5.0)},
+                white_hz={f"{h:g}": float(np.sqrt(stack.white[at(h)])) for h in (0.0, 1.0, 3.0, 5.0)},
+                white_floor_hz=float(np.sqrt(white_floor)),
+                fine_share={f"{h:g}": float(fine_share[at(h)]) for h in (0.0, 1.0, 3.0, 5.0)},
+                noise_hz={f"{h:g}": float(np.sqrt(noise_var[at(h)])) for h in (0.0, 1.0, 3.0, 5.0)},
+                substrate_std_hz={f"{h:g}": float(np.sqrt(substrate_var[at(h)])) for h in (0.0, 1.0, 3.0, 5.0)})
+    return df, std, substrate, energy_std, info
+

@@ -10,14 +10,17 @@ What. A `TwinSpec` (a dataclass, stored as JSON in the file and in the truth fil
 everything; the same spec and seed give the same file. `generate(spec)` writes
 
     data/twins/<name>.h5           TipVoxel format: /x /y /z, /Current and /FrequencyShift [y, x, z]
-                                   float32, chunks (40, 40, 64), lzf; the real file's attributes and
-                                   Noise group, with amplitude, description and system updated
+                                   float32, chunks (40, 40, 64), lzf with shuffle (the real file's
+                                   filters); the real file's attributes and Noise group, with
+                                   amplitude, description and system updated
     data/twins/<name>_truth.npz    for each part (substrate, tip_body, apex, apex_dipole): energy (meV,
                                    zero at infinity), force (pN) and frequency shift (Hz) on the
                                    reference lattice (the file's x, y and the 100 heights of
                                    Reference.z), float32 [y, x, z]; energy and force at the top of the
                                    data per pixel; the substrate along the full z axis at the tilt
-                                   centre; the placed molecule. `load_truth(name)` reads it.
+                                   centre; the placed molecule. `load_truth(name, .h5 or .npz path)`
+                                   reads it; `Truth.rezeroed` and `Truth.molecule_energy` give the
+                                   conversion's and reference.py's zero conventions.
 
 The model. Heights z are the lower turning point of the swing (pes.py). The apex atom (the O of a
 rigid CO tip) is at height d = z + apex_gap0 above the molecule plane. Energy U in meV; force
@@ -30,44 +33,101 @@ F = -dU/dz and force gradient k_ts = d2U/dz2 are analytic for every part:
   tip_body     the tip behind the apex attracting the 57 atoms by r^-6 dispersion. Each body sphere
                (radius R, surface gap h to an atom, lateral distance rho) gives the exact integral of
                r^-6 over a uniform sphere, U = -C w R^3 / [rho^2 + h (h + 2R)]^3, w a weight per element.
-               "sphere": one sphere on the apex axis (the plan's fit form). "pyramid": a body built
-               from spheres on a tilted axis, at levels whose rectangular cross-section grows
-               linearly with distance from the apex, wider along one rotated direction than the
-               other; a single sphere cannot represent it (check_twin.py, part 4).
-  apex         the apex atom against each molecule atom, Lennard-Jones U = eps [(rm/r)^12 - 2 (rm/r)^6]
+               "sphere": one sphere on the apex axis with unit weights, exactly the plan's fit form.
+               "pyramid": spheres on a tilted axis: a bottom row (here two lobes 10 A apart, a blunt
+               ridge), then levels whose rectangular cross-section grows with distance from the apex.
+  apex         the apex atom against each molecule atom: Lennard-Jones U = eps [(rm/r)^12 - 2 (rm/r)^6]
                with UFF parameters mixed by Lorentz-Berthelot (eps = sqrt(eps_i eps_j),
-               rm = (rm_i + rm_j) / 2).
+               rm = (rm_i + rm_j) / 2), each pair multiplied by a smooth switch S(r) that is 1 below
+               3.5 A and 0 beyond 6.5 A (degree-9 smoothstep in r^2, so k_ts stays twice differentiable).
   apex_dipole  a point dipole at the apex (along +z) in the field of neutral-summing partial charges
-               on the molecule, screened by a constant factor for the metal: U = -s p E_z. It is
-               longer-ranged than the Lennard-Jones term and leaks into the 3-7 A window on purpose.
-               Piece 9 should count it as part of the apex term: apex term = apex + apex_dipole.
+               on the molecule, screened by a constant factor for the metal: U = -s p E_z. Longer-ranged
+               than the switched apex, it is the one apex signal in the tip-body window, on purpose.
+               Piece 9 should count it as part of the apex term: score against Truth "apex_total".
 
 Molecule-specific parts are tip_body + apex + apex_dipole; the substrate carries the background.
 
+Why the apex is switched off. The plan (Part C, steps 3 and 5) fits the tip body in 3-7.5 A and
+takes the apex as what remains, which assumes the apex has vanished there. Plain Lennard-Jones does
+not: its r^-6 tail outweighed the tip body up to about 5 A (0.34 against 0.16 Hz of contrast at
+3 A, 0.064 against 0.050 at 5 A, in the first version of these twins), and the plan's split, done
+noise-free on that sphere twin, put 60 meV of the apex into the tip body. The switch makes the twin
+obey the plan's premise: the apex is exactly zero for z >= 3.2 A and its contrast at 3 A is 0.001 Hz.
+The switch's width matters for the columns' shape: 4.5-6.5 A made the centre column four times
+rougher than plain Lennard-Jones (second difference of its 24-function B-spline fit, 1.5 against
+0.36; the real volume's columns: 0.8-1.1) and the Instrument's 0.5 s column 0.05-0.07 Hz rms;
+3.5-6.5 A gives 0.85 and 0.035-0.05 Hz (real file 0.030-0.045). Preset "pyramid_tail" keeps the
+tail: a robustness case for the premise itself (not generated).
+
 Frequency shift. df(z) = (f0/2k)(2/pi) int_-1^1 k_ts(z + A(1 + u)) sqrt(1 - u^2) du with the spec's
-amplitude A (pes.py). For speed each part's k_ts is evaluated exactly at fixed nodes (uniform in
-log(z + c)) and the swing average is applied to its cubic-spline interpolant, through a matrix built
-once (`_SwingOperator`): nodes -> df at the file's 3001 heights. Interpolation and quadrature errors
-are below 1e-5 of the column's range (check_twin.py, part 2, compares with
-pes.frequency_shift_from_gradient on the analytic gradient).
+amplitude A (pes.py). For speed each part's k_ts is evaluated exactly at fixed nodes and the swing
+average is applied to its cubic-spline interpolant, through a matrix built once (`_SwingOperator`,
+256 quadrature nodes): nodes -> df at the file's 3001 heights. Substrate, apex and dipole use 304
+nodes uniform in log(z + apex_gap0) (0.026 A apart at the closest plane); the tip body, smooth
+on the scale of its 6 A gap, uses the 100 lattice heights continued to the top (136 nodes), so its
+truth on the lattice is exact too. Against pes.frequency_shift_from_gradient on the analytic
+gradient the stored values agree to 4e-7 of the column's range (3e-6 Hz; check_twin.py, part 2).
 
 Current (needed by the format; used by piece 9 only to locate and orient the molecule):
 I = I0 sum_a w_a exp(-2 kappa (r_a - apex_gap0)), scaled to `centre_na` over the cobalt at the
 closest plane, tapered smoothly to exactly zero from 3 A up, like the real file.
 
 Options, off by default: `plane_interpolation` computes only at the real file's 38 measured
-heights and interpolates linearly in z, like the real file; `pixel_noise` adds seeded Gaussian
-noise drawn at those 38 heights (level: the real volume's pixel noise per height, from
-data/derived/reference.npz, read only) and interpolated linearly in z. The truth file always
-describes the clean, exact volume; with either option on, the stored volume differs from it by the
-interpolation and the noise.
+heights and joins them with a cubic spline in z (not-a-knot), which is what the real file does: its
+columns are within 2e-4 to 7e-4 Hz rms of such a spline through its planes and 4e-3 to 6e-3 Hz of
+linear interpolation; the current is then clipped to exactly zero from 3 A, as in the real file.
+`pixel_noise` adds seeded Gaussian noise drawn at the 38 planes and splined the same way. Its level
+at each plane is the real file's own, measured at that plane with Reference.build's estimator
+(`real_plane_noise`: 0.015-0.032 Hz up to 7.5 A, 0.009 Hz at 10 A, falling to 0 at the top plane,
+which the real file holds constant); measured between the planes with the same estimator, the twin's noise is
+0.92-0.98 of the real (check_twin.py, part 5). The truth file always describes the clean, exact
+volume; with either option on, the stored volume differs from it by the spline and the noise.
 
 Simplifications, stated plainly: the molecule is rigid, flat and not tilted with the substrate;
 the CO does not bend; the parts are additive (no many-body terms); the tip body's spheres overlap
-and their contributions are summed; the dipole screening is one constant; the current is a
-tunnelling sum with no electronic structure.
+and their contributions are summed; the apex's long-range dispersion is cut off by construction
+(above); the dipole screening is one constant; the current is a tunnelling sum with no electronic
+structure; the pixel noise is white within a plane.
 
-Measured (python -I ps35/twin.py; check_twin.py): see the numbers at the end of this docstring.
+Defaults and why (calibrated against the real volume, plan section 3; check_twin.py, part 5):
+- apex_gap0 = 3.3 A and the UFF depths doubled (scale 2): UFF's O-C rm is 3.68 A, so with plain UFF
+  at 3.0 A the closest plane reached +21 Hz over atoms (real +6.8) and the well was 47 meV. Now the
+  apex well is 63 meV (71 with the dipole), and the contrast with the corners is -5.5..+5.5 Hz
+  (sphere) and -6.1..+6.4 Hz (pyramid) at the closest plane (real -2.3..+6.8), -4.3 to -4.5 at 1 A
+  (real -3.1). The negative side is stronger than the real because the tip body is stronger (next).
+- tip body: C set so the body alone gives 0.30 Hz of contrast at 3 A, where the apex is gone (real
+  total 0.25-0.55, plan section 3); then 0.10-0.11 at 5 A and 0.03-0.04 at 7.5 A. Sphere twin:
+  C 14000 meV A^3, R 6 A, h0 6 A, unit weights. Pyramid twin: C 19500, weights Co 1.5, N 0.9, C 1,
+  H 0.45, two bottom lobes of radius 2 A 10 A apart along x with their lowest points 6 A above the
+  atoms at z = 0, three levels 3 A apart above them on an axis tilted 10 deg towards 35 deg (rectangle
+  half-widths 2.5 + 0.4 t by 0.3 + 0.1 t, radii 2 + 0.3 t), 14 spheres. Whatever the body's R and h0
+  (scanned 4-20 A and 5-10 A), 0.30-0.35 Hz at 3 A carries 60-76 meV of energy contrast at the
+  closest plane, so with a 63 meV apex the molecule-specific energy is deeper than the real
+  -106 meV: -125 meV (sphere twin) and -133 meV (pyramid twin) at the deepest site.
+- the plan's split done noise-free (sphere form plus a free constant per height, fitted to the
+  molecule-specific frequency shift in 3-7.5 A; check_twin.py, part 4): it recovers the sphere twin
+  exactly; on the pyramid twin it misplaces 4.9 meV rms (9.4 max) of the apex at the closest plane,
+  4.7 of it from the shape alone and 8 times the substrate tilt left in the reference's convention.
+  The old pyramid (one sphere at the bottom) gave 1.5 meV: the asymmetry has to sit near the apex.
+- substrate H R = 7.5e4 meV A, D0 = 9 A, wall 60 meV / 3.2 A at Da0 = 6.5 A: df -3.5 Hz at the closest
+  plane, energy -829 meV there with zero at 30 A (real -862, which includes the tip body's pull).
+  Tilt slopes (0.002, -0.001) for the sphere twin and (-0.0008, 0.0012) A per A for the pyramid
+  twin: the real corner squares differ by only 0.067 Hz at the closest plane. The twins' corners
+  differ by 0.075 Hz (sphere) and 0.19 Hz (pyramid, mostly its tip body pulling unevenly with the
+  molecule moved off centre); the tilt left in the reference's molecule-specific energy is 0.6 meV
+  rms on the pyramid twin.
+- dipole 0.15 e A screened by 0.3; charges Co +0.60, N(pyrrole) -0.25, N(aza) -0.20, C bonded to N
+  +0.15, C bonded to H -0.12, H +0.12, other C 0 (sum exactly 0): -7.8 to +7.5 meV at the closest
+  plane; contrast 0.030 Hz at 3 A, 0.008 at 5 A, a tenth of the tip body's.
+- current: kappa 1.1 per A, weights Co 3, N 1.5, C 1, H 0.5; 0.098 nA over Co at the closest plane,
+  0.013 nA at 1 A, zero from 3 A.
+
+Measured: generation 23 s (sphere) and 39 s (pyramid, 14 x 57 sphere-atom pairs), peak 1.37 and
+1.50 GB, in blocks of 40 rows; 250 and 248 MB per file, 113 and 154 MB per truth file. Potential to
+frequency shift and back (pes.conversion_matrices): energy within 4e-6 of its closest-plane value,
+force within 3e-4 of its largest value, molecule-specific energy within 0.003 meV, at 40 and 60 pm.
+Reference.build on the pyramid twin gives the truth's molecule-specific energy to 0.08 meV rms over
+the molecule.
 
 Units: angstrom, Hz, pN, meV, N/m, nA; arrays indexed [y, x, z] like the file.
 
@@ -91,7 +151,6 @@ from pes import MEV_PER_NM_A2, PN_PER_NM_A, Conversion, Sensor, _semicircle_node
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 REAL_DATA_PATH = PROJECT_DIR / "data" / "zenodo_25105350" / "CoPc_Current_FrequencyShift_clean.h5"
 GEOMETRY_PATH = PROJECT_DIR / "data" / "copc_geometry" / "copc.xyz"
-REFERENCE_PATH = PROJECT_DIR / "data" / "derived" / "reference.npz"  # read only: the optional pixel-noise profile
 TWIN_DIR = PROJECT_DIR / "data" / "twins"
 
 PARTS = ("substrate", "tip_body", "apex", "apex_dipole")
@@ -107,18 +166,20 @@ CHUNK_COLUMNS = 1024                            # columns per evaluation chunk (
 H5_CHUNKS = (40, 40, 64)
 
 UFF = {"O": (2.602, 3.500), "C": (4.553, 3.851), "N": (2.992, 3.660), "H": (1.908, 2.886), "Co": (0.607, 2.872)}  # eps meV, rmin A
+UNIT_WEIGHTS = {"Co": 1.0, "N": 1.0, "C": 1.0, "H": 1.0}           # the plan's sphere form has no element weights
+PHYSICAL_WEIGHTS = {"Co": 1.5, "N": 0.9, "C": 1.0, "H": 0.45}       # rough dispersion strength per element (pyramid twin)
 
 
 # --- the parameters ----------------------------------------------------------------------
 @dataclass
 class SubstrateSpec:
-    hamaker_radius_mev_a: float = 4.4e4   # H R of the tip sphere against the gold plane
-    sphere_gap0_a: float = 8.0            # D0: sphere-to-gold distance at z = 0
+    hamaker_radius_mev_a: float = 7.5e4   # H R of the tip sphere against the gold plane
+    sphere_gap0_a: float = 9.0            # D0: sphere-to-gold distance at z = 0
     wall_epsilon_mev: float = 60.0        # 9-3 wall of the apex atom against the gold half-space
     wall_sigma_a: float = 3.2
-    wall_gap0_a: float = 6.2              # Da0: apex-to-gold distance at z = 0 (apex gap + molecule height)
-    slope_x: float = 0.005                # tilt: z_eff = z + slope_x (x - tilt_x) + slope_y (y - tilt_y)
-    slope_y: float = -0.003
+    wall_gap0_a: float = 6.5              # Da0: apex-to-gold distance at z = 0 (apex gap + molecule height)
+    slope_x: float = 0.002                # tilt: z_eff = z + slope_x (x - tilt_x) + slope_y (y - tilt_y); the real
+    slope_y: float = -0.001               # corners differ by 0.07 Hz at the closest plane, which bounds it
     tilt_x: float = 9.95
     tilt_y: float = 9.95
 
@@ -126,38 +187,45 @@ class SubstrateSpec:
 @dataclass
 class TipBodySpec:
     kind: str = "pyramid"                 # "sphere" or "pyramid"
-    strength_mev_a3: float = 1.0e3        # C: per body sphere, U = -C w R^3 / [rho^2 + h (h + 2R)]^3
+    strength_mev_a3: float = 1.4e4        # C: per body sphere, U = -C w R^3 / [rho^2 + h (h + 2R)]^3
     gap0_a: float = 6.0                   # h0: gap between the body's lowest point and the atom plane at z = 0
     radius_a: float = 6.0                 # sphere kind: R
-    element_weights: dict = field(default_factory=lambda: {"Co": 1.5, "N": 0.9, "C": 1.0, "H": 0.45})
-    # pyramid kind: spheres on an axis tilted by axis_polar_deg towards axis_azimuth_deg; level 0 is one
-    # sphere at the bottom, levels 1.. are the four corners of a rectangle of half-widths a, b (rotated by
-    # section_angle_deg) growing linearly with the distance t along the axis
+    offset_x: float = 0.0                 # lateral offset of the whole body from the apex
+    offset_y: float = 0.0
+    element_weights: dict = field(default_factory=lambda: dict(UNIT_WEIGHTS))   # unit: the plan's fit form
+    # pyramid kind: spheres on an axis tilted by axis_polar_deg towards axis_azimuth_deg; level 0 is a row of
+    # bottom_count spheres at the bottom (one by default), levels 1.. are the four corners of a rectangle of
+    # half-widths a, b (rotated by section_angle_deg) growing linearly with the distance t along the axis
     levels: int = 4
     level_spacing_a: float = 3.0
     axis_polar_deg: float = 15.0
     axis_azimuth_deg: float = 35.0
     section_angle_deg: float = 20.0
-    half_width_a0: float = 1.0
-    half_width_a_slope: float = 0.6
-    half_width_b0: float = 0.5
-    half_width_b_slope: float = 0.2
+    half_width_a0: float = 2.5
+    half_width_a_slope: float = 0.4
+    half_width_b0: float = 0.3
+    half_width_b_slope: float = 0.1
     sphere_radius0_a: float = 2.5
     sphere_radius_slope: float = 0.3
+    bottom_count: int = 1                 # level 0: this many spheres in a row along the section's long direction
+    bottom_spacing_a: float = 0.0         # (a blunt wedge when > 1), centred on the axis, all with their lowest point at gap0
 
     def spheres(self):
         """(lateral offset x, lateral offset y, centre height above the atom plane at z = 0, radius) per sphere."""
         if self.kind == "sphere":
-            return np.array([[0.0, 0.0, self.gap0_a + self.radius_a, self.radius_a]])
+            return np.array([[self.offset_x, self.offset_y, self.gap0_a + self.radius_a, self.radius_a]])
         if self.kind != "pyramid":
             raise ValueError(f"unknown tip body kind {self.kind!r}")
         th, ph, ps = (math.radians(v) for v in (self.axis_polar_deg, self.axis_azimuth_deg, self.section_angle_deg))
         axis = np.array([math.sin(th) * math.cos(ph), math.sin(th) * math.sin(ph), math.cos(th)])
         if self.sphere_radius_slope >= axis[2]:
-            raise ValueError("sphere_radius_slope must be below cos(axis_polar) so the bottom sphere stays lowest")
+            raise ValueError("sphere_radius_slope must be below cos(axis_polar) so the bottom spheres stay lowest")
         rot = np.array([[math.cos(ps), -math.sin(ps)], [math.sin(ps), math.cos(ps)]])
         r0 = self.sphere_radius0_a
-        out = [[0.0, 0.0, self.gap0_a + r0, r0]]
+        out = []
+        for j in range(self.bottom_count):
+            ox, oy = rot @ np.array([(j - 0.5 * (self.bottom_count - 1)) * self.bottom_spacing_a, 0.0])
+            out.append([self.offset_x + ox, self.offset_y + oy, self.gap0_a + r0, r0])
         for k in range(1, self.levels):
             t = k * self.level_spacing_a
             centre = np.array([0.0, 0.0, self.gap0_a + r0]) + t * axis
@@ -165,7 +233,7 @@ class TipBodySpec:
             b = self.half_width_b0 + self.half_width_b_slope * t
             for sa, sb in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
                 ox, oy = rot @ np.array([sa * a, sb * b])
-                out.append([centre[0] + ox, centre[1] + oy, centre[2], r0 + self.sphere_radius_slope * t])
+                out.append([self.offset_x + centre[0] + ox, self.offset_y + centre[1] + oy, centre[2], r0 + self.sphere_radius_slope * t])
         return np.array(out)
 
 
@@ -173,13 +241,15 @@ class TipBodySpec:
 class ApexSpec:
     atom: str = "O"
     params: dict = field(default_factory=lambda: {k: list(v) for k, v in UFF.items()})
-    scale: float = 1.0                    # multiplies every pair's eps
+    scale: float = 2.0                    # multiplies every pair's eps
+    switch_on_a: float = 3.5              # each pair's energy is switched smoothly to zero between these distances
+    switch_off_a: float = 6.5             # (None: plain Lennard-Jones with its r^-6 tail; see the module docstring)
 
 
 @dataclass
 class DipoleSpec:
     enabled: bool = False
-    moment_e_a: float = 0.1               # along +z (negative end towards the sample, like the O of a CO tip)
+    moment_e_a: float = 0.15              # along +z (negative end towards the sample, like the O of a CO tip)
     screening: float = 0.3
     charges: dict = field(default_factory=lambda: {"Co": 0.60, "N_pyrrole": -0.25, "N_aza": -0.20, "C_N": 0.15,
                                                    "C_C": 0.0, "C_H": -0.12, "H": 0.12})
@@ -212,7 +282,7 @@ class TwinSpec:
     molecule_x: float = 9.9
     molecule_y: float = 10.0
     molecule_angle_deg: float = 0.0
-    apex_gap0_a: float = 3.0
+    apex_gap0_a: float = 3.3
     substrate: SubstrateSpec = field(default_factory=SubstrateSpec)
     tip_body: TipBodySpec = field(default_factory=TipBodySpec)
     apex: ApexSpec = field(default_factory=ApexSpec)
@@ -227,10 +297,8 @@ class TwinSpec:
         return Sensor(self.f0_hz, self.stiffness_n_per_m, self.amplitude_pm / 100.0)
 
     def axes(self):
-        x = np.round(self.x0 + self.dx * np.arange(self.nx), 10)
-        y = np.round(self.y0 + self.dy * np.arange(self.ny), 10)
-        z = np.round(self.dz * np.arange(self.nz), 10)
-        return x, y, z
+        """Built exactly as the real file's axes are (0.1 * arange, not rounded), so the default frame is bit-identical."""
+        return self.x0 + self.dx * np.arange(self.nx), self.y0 + self.dy * np.arange(self.ny), self.dz * np.arange(self.nz)
 
     def to_json(self):
         return json.dumps(dataclasses.asdict(self), sort_keys=True)
@@ -248,15 +316,28 @@ class TwinSpec:
 
 
 def preset(name):
-    """The twins check_twin.py and piece 9 use. 'sphere': the plan's fit form, no dipole, molecule near the
-    real one. 'pyramid' (Gate 3): a body a sphere cannot represent, apex dipole on, molecule moved and turned."""
+    """The twins check_twin.py and piece 9 use.
+
+    'sphere'  exactly the plan's fit form (one sphere, no element weights), no dipole, molecule near the
+              real one: the plan's split must recover it (check_twin.py, part 4).
+    'pyramid' the Gate 3 target: a tip body no single sphere represents (two lobes at the ends of a 10 A
+              blunt ridge under a tilted, asymmetric pyramid, element weights), apex dipole on, molecule
+              moved and turned.
+    'pyramid_tail' the pyramid twin with the apex's Lennard-Jones r^-6 tail left on (no switch): a
+              robustness case outside the plan's premise that the apex vanishes by 4-5 A (not generated)."""
     if name == "sphere":
         return TwinSpec(name="twin_sphere", molecule_x=9.9, molecule_y=10.0, molecule_angle_deg=12.0,
-                        tip_body=TipBodySpec(kind="sphere", strength_mev_a3=1.0e3, gap0_a=6.0, radius_a=6.0))
+                        tip_body=TipBodySpec(kind="sphere", strength_mev_a3=1.4e4, gap0_a=6.0, radius_a=6.0))
     if name == "pyramid":
+        body = TipBodySpec(kind="pyramid", strength_mev_a3=1.95e4, element_weights=dict(PHYSICAL_WEIGHTS),
+                           bottom_count=2, bottom_spacing_a=10.0, sphere_radius0_a=2.0,
+                           axis_polar_deg=10.0, axis_azimuth_deg=35.0, section_angle_deg=0.0)
         return TwinSpec(name="twin_pyramid", molecule_x=10.4, molecule_y=9.5, molecule_angle_deg=17.0,
-                        tip_body=TipBodySpec(kind="pyramid"), dipole=DipoleSpec(enabled=True),
-                        substrate=SubstrateSpec(slope_x=-0.004, slope_y=0.006))
+                        tip_body=body, dipole=DipoleSpec(enabled=True),
+                        substrate=SubstrateSpec(slope_x=-0.0008, slope_y=0.0012))
+    if name == "pyramid_tail":
+        spec = preset("pyramid")
+        return spec.replace(name="twin_pyramid_tail", apex=dataclasses.replace(spec.apex, switch_off_a=None))
     raise ValueError(f"unknown preset {name!r}")
 
 
@@ -303,6 +384,18 @@ def place_molecule(spec, path=GEOMETRY_PATH):
 
 
 # --- the potential: energy (meV), force (pN) and force gradient (N/m) of each part -------------
+def _switch(q, q_on, q_off):
+    """S(q) = 1 - P(x), x = (q - q_on) / (q_off - q_on) clipped to [0, 1], with the degree-9 smoothstep
+    P = 126 x^5 - 420 x^6 + 540 x^7 - 315 x^8 + 70 x^9, whose first four derivatives vanish at both ends:
+    a pair energy times S keeps a continuous force gradient and its first two derivatives. Returns S, dS/dq, d2S/dq2."""
+    dq = q_off - q_on
+    x = np.clip((q - q_on) / dq, 0.0, 1.0)
+    xm = 1.0 - x
+    x3, xm3 = x * x * x, xm * xm * xm
+    p = x3 * x * x * (126.0 + x * (-420.0 + x * (540.0 + x * (-315.0 + 70.0 * x))))
+    return 1.0 - p, -630.0 * x3 * x * xm3 * xm / dq, -2520.0 * x3 * xm3 * (1.0 - 2.0 * x) / (dq * dq)
+
+
 class Model:
     """Analytic U, F = -dU/dz and k_ts = d2U/dz2 of every part, for columns (xs, ys) at heights z.
 
@@ -358,6 +451,10 @@ class Model:
         return self._chunked(self._apex, xs, ys, z)
 
     def _apex(self, xs, ys, z):
+        a = self.spec.apex
+        switched = a.switch_off_a is not None
+        if switched:
+            q_on, q_off = a.switch_on_a ** 2, a.switch_off_a ** 2
         u, f, k = (np.zeros((len(xs), len(z))) for _ in range(3))
         for (eps, rm), (xa, ya, za) in zip(self.lj, self.molecule.xyz):
             h = (z + self.spec.apex_gap0_a - za)[None, :]
@@ -365,11 +462,15 @@ class Model:
             iq = 1.0 / q
             a6 = rm ** 6 * iq * iq * iq
             a12 = a6 * a6
-            u += eps * (a12 - 2.0 * a6)
-            fp = 6.0 * eps * iq * (a6 - a12)                # dU/dq
-            fpp = eps * iq * iq * (42.0 * a12 - 24.0 * a6)  # d2U/dq2
-            f -= 2.0 * h * fp
-            k += 4.0 * h * h * fpp + 2.0 * fp
+            g = eps * (a12 - 2.0 * a6)                     # U as a function of q = r^2
+            g1 = 6.0 * eps * iq * (a6 - a12)               # dU/dq
+            g2 = eps * iq * iq * (42.0 * a12 - 24.0 * a6)  # d2U/dq2
+            if switched:
+                s, s1, s2 = _switch(q, q_on, q_off)
+                g, g1, g2 = g * s, g1 * s + g * s1, g2 * s + 2.0 * g1 * s1 + g * s2
+            u += g
+            f -= 2.0 * h * g1
+            k += 4.0 * h * h * g2 + 2.0 * g1
         return u, f * MEV_A_TO_PN, k * MEV_A2_TO_N_PER_M
 
     def apex_dipole(self, xs, ys, z):
@@ -483,6 +584,31 @@ def measured_planes(path=REAL_DATA_PATH):
         return h["Noise/FrequencyShift/zMeasured"][...]
 
 
+def real_plane_noise(path=REAL_DATA_PATH, kernel=5, corner=15):
+    """Pixel noise (Hz) of the real volume at each of its 38 measured planes, by Reference.build's own estimator
+    (rms of image minus its 5 x 5 mean over four 15-pixel corner squares), divided by what that estimator
+    returns for unit white noise, so it is the standard deviation to draw. Measured at the planes, not
+    between them, where the file's interpolation has already averaged two planes' noise. Reads 38 images."""
+    import h5py
+    from scipy.ndimage import uniform_filter, uniform_filter1d
+    with h5py.File(path, "r") as h:
+        z, planes = h["z"][...], h["Noise/FrequencyShift/zMeasured"][...]
+        idx = [int(np.argmin(np.abs(z - p))) for p in planes]
+        images = np.stack([h["FrequencyShift"][:, :, i] for i in idx], axis=-1).astype(float)
+    residual = images - uniform_filter(images, size=(kernel, kernel, 1), mode="nearest")
+    mask = np.zeros(images.shape[:2], bool)
+    mask[:corner, :corner] = mask[:corner, -corner:] = mask[-corner:, :corner] = mask[-corner:, -corner:] = True
+    estimate = np.sqrt(np.mean(residual[mask] ** 2, axis=0))
+    # the estimator on unit white noise: E r_p^2 = 1 - 2 K_pp + sum_q K_pq^2 with K = Ky (x) Kx (exact, edges included)
+    factors = []
+    for n in images.shape[:2]:
+        k1 = uniform_filter1d(np.eye(n), size=kernel, axis=0, mode="nearest")
+        factors.append((np.diag(k1), np.sum(k1 * k1, axis=1)))
+    (dy, sy), (dx, sx) = factors
+    white = 1.0 - 2.0 * np.outer(dy, dx) + np.outer(sy, sx)
+    return planes, estimate / math.sqrt(float(white[mask].mean()))
+
+
 class Plan:
     """Everything a spec fixes before any column is computed: the model, the node sets, the matrices."""
 
@@ -512,15 +638,17 @@ class Plan:
         self.to_file = [op.shift(self.z_shift, self.sensor) for op in self.ops]   # (heights, nodes) each
         self.to_lattice = [op.shift(self.lattice, self.sensor) for op in self.ops]
         if self.planes is not None:
-            eye = np.eye(len(self.planes))
-            self.plane_to_file = np.stack([np.interp(self.z, self.planes, eye[i]) for i in range(len(self.planes))], axis=1)
+            # the real file's 3001 heights are a cubic spline (not-a-knot) through its 38 planes: rms 2e-4 to 7e-4 Hz from
+            # it over the molecule and the corners, against 4e-3 to 6e-3 Hz from linear interpolation (measured)
+            self.plane_to_file = make_interp_spline(self.planes, np.eye(len(self.planes)), k=3)(self.z)
         self.noise_sigma = None
         if spec.pixel_noise:
             if spec.pixel_noise_hz is not None:
                 self.noise_sigma = np.full(len(self.planes), float(spec.pixel_noise_hz))
             else:
-                with np.load(REFERENCE_PATH) as f:
-                    self.noise_sigma = np.interp(self.planes, f["z"], f["pixel_noise_hz"])
+                planes, self.noise_sigma = real_plane_noise()
+                if not np.allclose(planes, self.planes):
+                    raise ValueError("the real file's measured planes changed")
 
     def row_noise(self, iy):
         """Pixel noise of one y row on the file's heights, seeded by (seed, row): the same whatever is computed."""
@@ -562,7 +690,8 @@ class Plan:
         live = self.z_shift < self.spec.current.zero_from_a
         current[:, live] = m.current(xs, ys, self.z_shift[live])
         if self.spec.plane_interpolation:
-            df, current = df @ self.plane_to_file.T, current @ self.plane_to_file.T
+            df, current = df @ self.plane_to_file.T, np.maximum(current @ self.plane_to_file.T, 0.0)
+            current[:, self.z >= self.spec.current.zero_from_a] = 0.0     # exactly zero from 3 A up, like the real file
         out["df"], out["current"] = df, current
         return out
 
@@ -595,7 +724,8 @@ def _write_attrs(h, spec, x, y, z, ranges):
                 h.attrs[key] = value
         real.copy(real["Noise"], h, name="Noise")
     h.attrs.update({
-        "data_description": "Clean continuous Current and Frequency Shift (synthetic twin; clean, generated by ps35/twin.py)",
+        "data_description": ("Clean continuous Current and Frequency Shift (synthetic twin generated by ps35/twin.py; "
+                             + ("carries seeded pixel noise, see twin_spec" if spec.pixel_noise else "noise-free") + ")"),
         "system": "synthetic CoPc twin",
         "axis_order": "y, x, z",
         "generator": "ps35/twin.py",
@@ -633,8 +763,9 @@ def generate(spec, out_dir=TWIN_DIR, verbose=True):
         h.create_dataset("y", data=y)
         h.create_dataset("z", data=z)
         chunks = tuple(min(c, n) for c, n in zip(H5_CHUNKS, (len(y), len(x), len(z))))
-        d_cur = h.create_dataset("Current", shape=(len(y), len(x), len(z)), dtype=np.float32, chunks=chunks, compression="lzf")
-        d_df = h.create_dataset("FrequencyShift", shape=(len(y), len(x), len(z)), dtype=np.float32, chunks=chunks, compression="lzf")
+        layout = dict(dtype=np.float32, chunks=chunks, compression="lzf", shuffle=True)   # the real file's filters
+        d_cur = h.create_dataset("Current", shape=(len(y), len(x), len(z)), **layout)
+        d_df = h.create_dataset("FrequencyShift", shape=(len(y), len(x), len(z)), **layout)
         for r0 in range(0, len(y), BLOCK_ROWS):
             rows = np.arange(r0, min(r0 + BLOCK_ROWS, len(y)))
             xx, yy = np.meshgrid(x, y[rows])
@@ -720,10 +851,19 @@ class Truth:
         return u - u[corner_mask(u.shape[:2], corner)].mean(axis=0)
 
 
-def load_truth(name_or_path, out_dir=TWIN_DIR):
+def truth_path(name_or_path, out_dir=TWIN_DIR):
+    """The truth file of a twin given its name, its .h5 path or the truth path itself."""
     path = Path(name_or_path)
-    if path.suffix != ".npz":
-        path = twin_paths(str(name_or_path), out_dir)[1]
+    if path.suffix == ".npz":
+        return path
+    if path.suffix == ".h5":
+        return path.with_name(path.stem + "_truth.npz")
+    return twin_paths(str(name_or_path), out_dir)[1]
+
+
+def load_truth(name_or_path, out_dir=TWIN_DIR):
+    """Truth of a twin: load_truth("twin_pyramid"), or with the .h5 path or the _truth.npz path."""
+    path = truth_path(name_or_path, out_dir)
     with np.load(path, allow_pickle=False) as f:
         arrays = {k: f[k] for k in f.files}
     return Truth(arrays)
@@ -732,7 +872,7 @@ def load_truth(name_or_path, out_dir=TWIN_DIR):
 def main(argv=None):
     p = argparse.ArgumentParser(description="Generate a synthetic twin of the CoPc volume.")
     p.add_argument("--name", required=True)
-    p.add_argument("--preset", default="pyramid", choices=("sphere", "pyramid"))
+    p.add_argument("--preset", default="pyramid", choices=("sphere", "pyramid", "pyramid_tail"))
     p.add_argument("--amplitude-pm", type=float, default=None)
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--pixel-noise", action="store_true")

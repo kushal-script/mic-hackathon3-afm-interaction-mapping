@@ -109,9 +109,11 @@ training=True refuses the real volume only. The three benchmark twins (twin sphe
 twin pyramid tail) are generated and allowed, but they are the benchmark's own test worlds: a
 learning experiment should train on freshly generated volumes and keep those three for testing.
 
-Cost: a process holds one volume (1 GB) and its reference; 1.4-1.7 GB peak with an episode and a
-fresh benchmark run in the same process. `close()` releases the volume. A fitted-column move costs
-60-90 ms of computing, the reward 4-6 ms more; the headline episode about 30 s.
+Cost (measured by check_env.py): a process holds one volume (1 GB) and its reference; 1.5-1.8 GB
+peak with an episode and a fresh benchmark run in the same process. `close()` releases the volume.
+A 0.25 s fitted-column move costs 55-70 ms of computing, a 32-height step-and-wait column 150-165 ms,
+the reward 2-6 ms more (it grows with the number of columns: 2.3 ms at 30, 5-6 ms at 436); reset
+1.7 s. The 163 s headline episode takes about 32 s, its estimate 2.4 s of that.
 
 Left out on purpose: gymnasium itself and its spaces, a discrete site table, action masks,
 fixed-size tensor observations, drift checks as agent actions, a column-bank world (World.open
@@ -420,7 +422,9 @@ class World:
 
 def build_reference(h5_path, reference_path):
     """Reference.build on a generated volume, saved whole or not at all to `reference_path` (.npz). Refuses the real
-    reference's file and anything inside the benchmark's cache or its twin references. Returns the path."""
+    reference's file and anything inside the benchmark's cache or its twin references. Returns the path.
+    A rebuild of a benchmark twin equals data/derived/twin_refs/ in every array taken from the data; its conversion
+    matrices differ in the last bits (2.4e-13 in to_energy), so scores differ at 1e-14 relative (check_env.py 4.1, 4.3)."""
     target = Path(reference_path).resolve()
     if target == Path(REFERENCE_PATH).resolve() or _inside(target, bm.TWIN_REF_DIR) or _inside(target, bm.CACHE_DIR):
         raise ValueError(f"build_reference refuses {target}: the project's references and benchmark cache are not to be written")
@@ -1075,8 +1079,11 @@ def _replay_main(case, policy, settings_json, seed):
     if not cached.exists():
         print(f"benchmark cache: no run {key} for these settings (read only; nothing written)")
         return
-    diffs = _differences(record, json.loads(cached.read_text()))
-    print(f"benchmark cache, run {key}: {len(diffs)} fields differ (compute times left out)")
+    everything = _differences(record, json.loads(cached.read_text()))
+    newer = [path for path, _, theirs in everything if theirs == "<missing>"]
+    diffs = [d for d in everything if d[2] != "<missing>"]
+    print(f"benchmark cache, run {key}: of the fields the cached record has, {len(diffs)} differ (compute times left out)"
+          + (f"; fields only the environment's record has (the cached run predates them): {newer}" if newer else ""))
     for path, mine, theirs in diffs[:20]:
         print(f"   {path}: environment {str(mine)[:80]}, cache {str(theirs)[:80]}")
     columns = cached.with_suffix(".npz")
@@ -1113,6 +1120,10 @@ def _demo(out_path):
     ax.text(ax.get_xlim()[1] * 0.98, 6.2, "organizers' pipeline, full volume", ha="right", fontsize=8, color="0.3")
     ax.set(xlabel="simulated time (s), calibration included", ylabel="energy error at the closest plane (meV rms)", yscale="log",
            title="The benchmark as an environment: running error (lines), final estimate (dots)")
+    from matplotlib.ticker import FixedLocator, NullFormatter, ScalarFormatter
+    ax.yaxis.set_major_locator(FixedLocator([2, 3, 5, 10, 20, 30, 50]))
+    ax.yaxis.set_major_formatter(ScalarFormatter())
+    ax.yaxis.set_minor_formatter(NullFormatter())
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)

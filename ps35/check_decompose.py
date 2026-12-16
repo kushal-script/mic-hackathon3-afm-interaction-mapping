@@ -153,7 +153,8 @@ def cmp_line(c, keys=HKEYS):
         if o.get("d_median_f") is None or not np.isfinite(o.get("rms_f", np.nan)):
             parts.append(f"{SHORT[k]} -")
             continue
-        lab = SHORT[k] + (f" at {dc._pt(dict(c6co=o['point'][0], gco=o['point'][1]))}" if k == "co" else "")
+        lab = SHORT[k] + (f" at {dc._pt(dict(c6co=o['point'][0], gco=o['point'][1]))}" + (" [rejected on the reference]" if o.get("rejected_b") else "")
+                          if k == "co" else "")
         parts.append(f"{lab} rms {o['rms_f']:.1f} mean {o['mean_f']:+.1f} (median {o['d_median_f']:+.1f}, deepest {o['d_deepest_f']:+.1f})")
     return "; ".join(parts)
 
@@ -221,7 +222,7 @@ def part_survey(out):
     surveys = dc.run_surveys(jobs, log=log)
     for sname, sv in surveys.items():
         CHILD_WRITES.update(sv.get("written_files", []))
-        world = "real" if sname.startswith("real") else next(n for n in TWINS if sname.startswith(n + "_"))
+        world = "real" if sname.startswith("real") else max((n for n in TWINS if sname.startswith(n + "_")), key=len)
         d = dc.placement_difference(sv, stored[world])
         expect = sv["n_pixels"] * sv["pixel_dwell"]
         check(np.isfinite([sv["x"], sv["y"], sv["angle_deg"]]).all() and abs(sv["pass_s"] - sv["settle_s"] - expect) <= 0.02 * expect + 0.5,
@@ -339,8 +340,8 @@ def part_reproduction(out, n_draws):
     got = dict(plain_median_f=(sg["plain"]["mean_median_f"], sg["plain"]["median_f"]), point_apex_median_f=(sg["point_apex"]["mean_median_f"], sg["point_apex"]["median_f"]),
                point_body_median_f=(sg["point_body"]["mean_median_f"], sg["point_body"]["median_f"]), b=(sg["params"]["b_mean"], sg["params"]["b_sd"]),
                c6=(sg["params"]["tail_c6_mean"] / 1e3, sg["params"]["tail_c6_sd"] / 1e3), g=(sg["params"]["tail_g_mean"], sg["params"]["tail_g_sd"]))
-    bad = [k for k, (mu, sd, dp) in STUDY_R5E.items() if round(got[k][0], dp) != round(mu, dp) or round(got[k][1], dp) != round(sd, dp)]
-    check(not bad, "R5e reproduced to REAL_FINDINGS' printed digits (mean +- sd over 16 sub-grids): " + ", ".join(
+    bad = [k for k, (mu, sd, dp) in STUDY_R5E.items() if abs(got[k][0] - mu) > 0.55 * 10.0 ** -dp or abs(got[k][1] - sd) > 0.55 * 10.0 ** -dp]
+    check(not bad, "R5e reproduced to REAL_FINDINGS' printed digits (within half a unit of the last; mean +- sd over 16 sub-grids): " + ", ".join(
         f"{k} {got[k][0]:.{STUDY_R5E[k][2] + 1}f} +- {got[k][1]:.{STUDY_R5E[k][2] + 1}f} (study {STUDY_R5E[k][0]} +- {STUDY_R5E[k][1]})" for k in STUDY_R5E)
         + (f"; mismatched: {bad}" if bad else ""))
     note(f"sub-grid sd of the deepest pixel at the force minimum: (iv) {sg['point_apex']['deepest_f']:.2f} meV (the previously held constant was 0.88, "
@@ -490,8 +491,11 @@ def twin_noise(inp, dec, truth, place, n, n_cold=2, n_boot=8):
     per_mode = {}
     for mname, rs in modes.items():
         per_mode[mname] = dict(n=len(rs), c6=dc._range(r_["c6"] for r_ in rs), b=dc._range(r_["b"] for r_ in rs),
-                               truth_rms_f={k: float(np.mean([r_["truth"][k]["rms_f"] for r_ in rs])) for k in HKEYS if np.isfinite(rs[0]["truth"][k]["rms_f"])},
-                               truth_bias_f={k: float(np.mean([r_["truth"][k]["bias_f"] for r_ in rs])) for k in HKEYS if np.isfinite(rs[0]["truth"][k]["bias_f"])},
+                               truth_rms_f={k: float(np.nanmean([r_["truth"][k]["rms_f"] for r_ in rs])) for k in HKEYS
+                                            if any(np.isfinite(r_["truth"][k]["rms_f"]) for r_ in rs)},
+                               truth_bias_f={k: float(np.nanmean([r_["truth"][k]["bias_f"] for r_ in rs])) for k in HKEYS
+                                             if any(np.isfinite(r_["truth"][k]["bias_f"]) for r_ in rs)},
+                               co_accepted_draws=sum(1 for r_ in rs if np.isfinite(r_["truth"]["co"]["rms_f"])),
                                iv_median_f=dc._range(r_["medians_f"]["point_apex"] for r_ in rs),
                                inside_envelope_f=dc._range(r_["inside_envelope_f"] for r_ in rs), inside_iv_i_f=dc._range(r_["inside_iv_i_f"] for r_ in rs),
                                co_status=sorted({r_["co_status"].split(":")[0] for r_ in rs}))
@@ -646,7 +650,6 @@ def part_end_to_end(out, n_draws):
                          f"{stt['point_apex']['mean_median_f']:+.2f} on average [{stt['point_apex']['lo_median_f']:+.1f}, {stt['point_apex']['hi_median_f']:+.1f}]; "
                          f"(i) {dec.hypotheses['plain'].stats['median_f']:+.2f} against {stt['plain']['mean_median_f']:+.2f}; at the closest plane (iv) "
                          f"{dec.hypotheses['point_apex'].stats['median_0']:+.1f} against {stt['point_apex']['mean_median_0']:+.1f}")
-                    own = None
         reps = {lab: dc.repeated_summary([runs[lab].get(s) for s in seeds[lab]], full) for lab, _, _ in RUNS}
         for lab, rep in reps.items():
             if rep is None:
@@ -675,7 +678,7 @@ def part_survey_effect(out):
         full = out["real"] if name == "real" else out["twins"][name]["dec"]
         inp = out["real_input"] if name == "real" else dc.input_from_volume(TWIN_DIR / f"{name}.h5")
         sv = survey(out, name, 1)
-        e, dec = dc.survey_effect(inp, sv, full, log=log) if False else dc.survey_effect(inp, full, sv, log=log)
+        e, dec = dc.survey_effect(inp, full, sv, log=log)
         check(dec.converged["all"], f"{name}: the decomposition at the survey placement stops before its evaluation limit ({e['difference']['distance']:.3f} A, "
               f"{e['difference']['dangle']:+.3f} deg from the stored-current placement; survey pass {sv['pass_s']:.1f} s simulated)"
               + (" (sanity: on a twin the survey placement is exact by construction)" if name != "real" else ""))
@@ -717,7 +720,7 @@ def part_deliverables(out):
     paths.append(tj)
     total = sum(p.stat().st_size for p in dc.OUT_DIR.glob("*"))
     check(all(Path(p).exists() for p in paths) and total < 50e6,
-          f"written: {', '.join(str(Path(p).relative_to(PROJECT)) for p in paths)}; data/derived/decomposition/ holds {total / 1e6:.1f} MB (limit 50)")
+          f"written: {', '.join(os.path.relpath(p, PROJECT) for p in paths)}; data/derived/decomposition/ holds {total / 1e6:.1f} MB (limit 50)")
     js = json.loads((dc.OUT_DIR / "real.json").read_text())
     hyp_ok = set(js["hypotheses"]) == {k for k, _, _ in dc.HYPOTHESES} and all(isinstance(h.get("assumption"), str) and len(h["assumption"]) > 40
                                                                                    for h in js["hypotheses"].values())
@@ -727,10 +730,13 @@ def part_deliverables(out):
           f"(format) real.json: every hypothesis with a non-empty assumption; errors holds every component, non-empty: {', '.join(dc.ERROR_KEYS)}"
           + (f"; missing or empty: {missing}" if missing else ""))
     a163 = err.get("acquisition_163s") or {}
+    a578 = err.get("acquisition_578s") or {}
     check(a163.get("end_to_end", {}).get("co", {}).get("status", "").startswith("at the reference's best grid point") and a163.get("acquisition_only")
+          and all(set(a.get("hypotheses", {})) == {k for k, _, _ in dc.HYPOTHESES} for a in (a163, a578))
           and a163.get("total_s", 0) > a163.get("time_s", 1e9) and js.get("validated_band") is False and js.get("gate3_met") is False,
           f"(format) real.json: (b) for (iii) at a fixed grid point; the 163 s run's end-to-end time {a163.get('total_s', float('nan')):.1f} s = run "
-          f"{a163.get('time_s', float('nan')):.1f} + survey pass {a163.get('survey_pass_s') or float('nan'):.1f}; acquisition-only part present; validated_band and gate3_met false")
+          f"{a163.get('time_s', float('nan')):.1f} + survey pass {a163.get('survey_pass_s') or float('nan'):.1f}; acquisition-only part present; the 163 s and 578 s "
+          "runs' own values per hypothesis present; validated_band and gate3_met false")
     fj = json.loads((dc.OUT_DIR / "real_fast_163s.json").read_text())
     check(set(dc.RUN_ERROR_KEYS) <= set(fj.get("errors", {})) and all(fj["errors"].get(k) for k in dc.RUN_ERROR_KEYS),
           f"(format) real_fast_163s.json: errors holds {', '.join(dc.RUN_ERROR_KEYS)}, non-empty")

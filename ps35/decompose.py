@@ -83,7 +83,7 @@ Usage (piece 11's notebook; from the project root):
     dc.figure(dec, fast, path=tmp + "/decomposition.png")
     python -I ps35/decompose.py [--draws 8] [--out-dir D --figure F]   # every real-data deliverable (real_deliverables():
          data/derived/decomposition/real.{npz,json}, real_fast_163s.{npz,json}, survey_*.json, figures/decomposition.png;
-         about 25 minutes); ps35/check_decompose.py writes the same through the same save_real(), plus twins.json and its log.
+         about 20 minutes, peak about 1.5 GB); ps35/check_decompose.py writes the same through the same save_real(), plus twins.json and its log.
 
 Units: angstrom, Hz, meV, pN; arrays [y, x, z]. Nothing here writes outside data/derived/decomposition/,
 figures/decomposition*.png or /private/tmp; the benchmark cache, the references and the twins are only read.
@@ -847,8 +847,9 @@ def report(dec):
     elif dec.co_status == "accepted":
         e = co.extra["wide"]["edges"].get("median_f")
         if e:
-            lines.append(f"  (iii) median range edges: deep {e['deep']['point']} ({e['deep']['metal_bound'] or 'inside'}), shallow {e['shallow']['point']} "
-                         f"({e['shallow']['metal_bound'] or 'inside'} the metal box); best map {_pt(co.extra['best'])}")
+            mb = lambda b: f"metal on its {b} bound" if b else "metal inside its box"  # noqa: E731
+            lines.append(f"  (iii) median range edges: deep {e['deep']['point']} ({mb(e['deep']['metal_bound'])}), shallow {e['shallow']['point']} "
+                         f"({mb(e['shallow']['metal_bound'])}); best map {_pt(co.extra['best'])}")
     site = lambda k, s: dec.hypotheses[k].stats["sites_f"][s]  # noqa: E731
     lines.append("  sites at the force minimum (meV): " + "; ".join(
         f"{s} " + " | ".join("-" if site(k, s) is None or (k == "co" and dec.co_status != "accepted") else f"{site(k, s):.0f}"
@@ -1481,8 +1482,8 @@ def figure(full, fast=None, components=None, path=FIGURE_PATH, fast_label=None, 
     cmap = LinearSegmentedColormap.from_list("blue_gray_red", ["#0e3d7e", "#257de0", "#9dc8f7", "#efefef", "#f6b0b0", "#ec4647", "#8f1d1e"])
     plt.rcParams.update({"font.size": 9, "axes.edgecolor": muted, "axes.labelcolor": ink, "xtick.color": muted, "ytick.color": muted,
                          "axes.titlesize": 9.5, "axes.titleweight": "normal"})
-    fig = plt.figure(figsize=(16, 10.6))
-    gs = fig.add_gridspec(2, 5, height_ratios=(1.0, 1.15), hspace=0.32, wspace=0.12, left=0.075, right=0.955, top=0.845, bottom=0.13)
+    fig = plt.figure(figsize=(16, 11.8))
+    gs = fig.add_gridspec(2, 5, height_ratios=(1.0, 1.15), hspace=0.3, wspace=0.12, left=0.075, right=0.955, top=0.86, bottom=0.185)
     shown = [k for k in keys if not (k == "co" and full.co_status == "not run")]
     lo = min(float(np.nanpercentile(full.hypotheses[k].apex_f[full.mask], 0.5)) for k in shown)
     hi = max(float(np.nanpercentile(full.hypotheses[k].apex_f[full.mask], 99.5)) for k in shown)
@@ -1506,8 +1507,8 @@ def figure(full, fast=None, components=None, path=FIGURE_PATH, fast_label=None, 
             if key == "co":
                 e, b = h.extra["wide"], h.extra["best"]
                 if co_ok:
-                    sub = (f"map: CO {b['c6co'] / 1e3:g} eV A$^6$ at g {b['gco']:g} A (best $\\chi^2$; metal on its "
-                           f"{b['metal_bound'] or 'free'} gap bound)\n{e['n']} of 12 fits within $\\chi^2$ 185 of the tail fit:\n"
+                    sub = (f"map: CO {b['c6co'] / 1e3:g} at g {b['gco']:g} A (best $\\chi^2$; metal "
+                           f"{'on its ' + b['metal_bound'] + ' bound' if b['metal_bound'] else 'inside its box'})\n{e['n']} of 12 within $\\chi^2$ 185 of the tail fit:\n"
                            f"median {_rng_txt(e['median_f'])}, deepest {_rng_txt(e['deepest_f'])} meV")
                 else:
                     sub = f"REJECTED: no grid fit within $\\chi^2$ 185\n(best CO {b['c6co'] / 1e3:g} at g {b['gco']:g}, +{b['dchi2']:.0f}); aside only"
@@ -1526,13 +1527,13 @@ def figure(full, fast=None, components=None, path=FIGURE_PATH, fast_label=None, 
             ax.set_xticks([])
             ax.set_yticks([])
     if im is not None:
-        cax = fig.add_axes([0.962, 0.555, 0.007, 0.29])
+        cax = fig.add_axes([0.962, 0.585, 0.007, 0.27])
         cb = fig.colorbar(im, cax=cax)
         cb.set_label("apex at the force minimum (meV); blue = attractive", color=ink, fontsize=8)
         cb.outline.set_visible(False)
     fig.text(0.05, 0.968, f"Piece 9: the apex under each labelled assumption ({full.name})", fontsize=13, color=ink, weight="bold")
-    fig.text(0.05, 0.942, "(ii) and (iv) are the same fit, labelled two ways; chi$^2$ cannot tell them apart. Values over the molecule mask at each "
-             f"pixel's force minimum, a median {full.offset['median_a']:.2f} A above the closest plane. (iv) with freer tip bodies: 1-2 meV deeper (study R5c).",
+    fig.text(0.05, 0.942, "(ii) and (iv) are the same fit, labelled two ways; chi$^2$ cannot tell them apart. Over the molecule mask at each pixel's "
+             f"force minimum ({full.offset['median_a']:.2f} A above the closest plane at the median pixel). (iv) with freer tip bodies: 1-2 meV deeper (R5c).",
              fontsize=9.3, color=muted)
     fig.text(0.05, 0.921, "No band is validated and Gate 3 is not met: the range between hypotheses is set by assumption, not by the data. "
              "Gray outside the mask.", fontsize=9.3, color=muted)
@@ -1624,7 +1625,7 @@ def figure(full, fast=None, components=None, path=FIGURE_PATH, fast_label=None, 
     for s_ in ("top", "right"):
         ax.spines[s_].set_visible(False)
     if series:
-        ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.17), fontsize=7.2, frameon=False, ncol=1)
+        ax.legend(loc="upper left", bbox_to_anchor=(-0.02, -0.15), fontsize=7.0, frameon=False, ncol=1, handlelength=1.2, labelspacing=0.3)
     ax.set_title("Error components at the force minimum, per pixel (never merged into a band)", color=ink, loc="left")
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=130, facecolor="white")
@@ -1768,18 +1769,40 @@ def error_doc(**parts):
     return {k: _strip(parts.get(k)) for k in ERROR_KEYS}
 
 
+def hypotheses_brief(doc):
+    """Per hypothesis from a summary(): the medians and deepest values at the force minimum and the closest plane and the
+    sites at the force minimum; (iii) with its status, best point and ranges at both tolerances."""
+    out = {}
+    for k, h in doc["hypotheses"].items():
+        o = {n: h.get(n) for n in ("median_f", "deepest_f", "median_0", "deepest_0")}
+        o["sites_f"] = h.get("sites_f")
+        if k == "co":
+            e = h["extra"]
+            o.update(status=e.get("status"), best=e.get("best"),
+                     wide={n: e["wide"].get(n) for n in ("n", "of", "median_f", "deepest_f", "median_0", "deepest_0")},
+                     narrow={n: e["narrow"].get(n) for n in ("n", "of", "median_f", "deepest_f", "median_0", "deepest_0")},
+                     note="(iii)'s tolerances are uncalibrated on an acquisition (its errors are correlated across the surface)")
+        out[k] = o
+    return out
+
+
 def acquisition_block(rec):
-    """real.json's acquisition_<label> entry for one run record (seed 1)."""
+    """real.json's acquisition_<label> entry for one run record (seed 1): times, the run's own values per hypothesis, and
+    (b) end to end and acquisition only."""
     if rec is None:
         return None
     return dict(key=rec["key"], seed=rec["seed"], time_s=rec["time_s"], survey_pass_s=rec["survey_pass_s"], total_s=rec["total_s"],
+                hypotheses=hypotheses_brief(rec["summary"]), tail=dict(c6=rec["summary"]["hypotheses"]["point_apex"]["extra"]["c6"],
+                                                                       g=rec["summary"]["hypotheses"]["point_apex"]["extra"]["g"],
+                                                                       bounds=rec["summary"]["bounds"]["tail"]),
+                diagnostics={k: rec["summary"]["diagnostics"][k] for k in ("b", "a", "b_fires", "a_fires")},
                 time_note="the run's own simulated time (its calibration included) plus the survey's constant-height pass; the survey's "
                           "calibration is the run's, counted once; the move from the survey's last pixel to the first column is not simulated",
                 placement=rec["placement"], end_to_end=rec["end_to_end"], acquisition_only=rec.get("acquisition_only"),
                 survey_vs_stored=rec.get("survey_vs_stored"), rebuilt_score_mev=rec["rebuilt_score_mev"], recorded_score_mev=rec["recorded_score_mev"])
 
 
-def error_components(full, stat, subgrid, runs, repeated):
+def error_components(full, stat, subgrid, runs, repeated, place_comp=None):
     """The bars of the figure's error panel, per pixel (median over the mask) and like with like."""
     def at(d, k, name):
         return None if d is None or k not in d or not isinstance(d[k], dict) else d[k].get(name)
@@ -1801,6 +1824,9 @@ def error_components(full, stat, subgrid, runs, repeated):
             sv = f" + {rec['survey_pass_s']:.0f} s survey ({rec['total_s']:.0f} s)" if rec.get("survey_pass_s") else ""
             comp.append((f"(b) {rec['time_s']:.0f} s run{sv} minus full volume, rms",
                          {k: rec["end_to_end"][k]["rms_f"] for k in keys}, colour))
+    if place_comp and place_comp.get("all"):
+        comp.append((f"(e) placement: largest over {len(place_comp['rows'])} locate variants, rms",
+                     {k: v["max_rms_f"] for k, v in place_comp["all"].items()}, "#9b59b6"))
     return comp
 
 
@@ -1828,7 +1854,7 @@ def save_real(full, stat, subgrid, place_comp, gap, runs, repeated, survey_eff, 
         rerr = {k: _strip(rerr.get(k)) for k in RUN_ERROR_KEYS}
         rerr["time"] = dict(run_s=r163["time_s"], survey_pass_s=r163["survey_pass_s"], total_s=r163["total_s"])
         paths += list(save(r163["dec"], "real_fast_163s", errors=rerr, extra_maps=sd_maps(r163.get("statistical"), "stat"), out_dir=out_dir))
-    comp = error_components(full, stat, subgrid, runs, repeated)
+    comp = error_components(full, stat, subgrid, runs, repeated, place_comp)
     fl = None
     if r163 is not None:
         fl = f"{r163['time_s']:.0f} s run + {r163['survey_pass_s']:.0f} s survey ({r163['total_s']:.0f} s), seed 1"
@@ -1841,7 +1867,7 @@ def real_deliverables(log=print, n_draws=8, out_dir=OUT_DIR, figure_path=FIGURE_
     surveys first (child processes, while this process is small), the full stored volume at the stored-current placement
     with (a) (bootstrap and sub-grids), (e) placement and the (iii) gap sensitivity, the cached 163 s and 578 s runs of
     every seed at their own survey placement (seed 1 also at the stored placement, and its bootstrap), the survey's effect
-    on the full volume; saved with save_real(). Returns a dict of everything. About 25 minutes, peak about 1.3 GB."""
+    on the full volume; saved with save_real(). Returns a dict of everything. About 20 minutes, peak about 1.5 GB."""
     t0 = time.time()
     surveys = run_surveys([(None, s, SURVEY_PITCH_A, SURVEY_DWELL_S) for s in seeds], out_dir=out_dir, log=log)
     sv = {s: surveys[survey_name(None, SURVEY_PITCH_A, s)] for s in seeds}

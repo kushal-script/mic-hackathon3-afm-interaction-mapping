@@ -1,0 +1,34 @@
+1. Point lookups
+   loading both volumes into memory took 1.2 s
+   memory reader: 60 microseconds per lookup
+   disk reader: 2589 microseconds per lookup
+   lookups: 3620 values compared, 0 differ, largest difference 0
+
+2. Measurement sequences (descent + hold, lateral jump, ascent, holds)
+   default settings: 6003 values compared, 0 differ, largest difference 0
+   drift and other settings: 5796 values compared, 0 differ, largest difference 0
+
+3. Computing time per measure() call
+   sequence, default settings (260 calls): memory 0.47 ms, disk 11.09 ms, 23.6 times faster
+   sequence, drift and other settings (251 calls): memory 0.53 ms, disk 12.78 ms, 23.9 times faster
+   static 1 ms dwell: memory 0.90 ms, disk 30.02 ms, 33.4 times faster
+
+RESULT: identical readings
+       19.17 real        18.65 user         0.33 sys
+          1100857344  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               80251  page reclaims
+                  55  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 452  voluntary context switches
+                1351  involuntary context switches
+        145654407472  instructions retired
+         71589233056  cycles elapsed
+          1069942008  peak memory footprint

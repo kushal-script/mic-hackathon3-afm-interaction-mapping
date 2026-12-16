@@ -1,0 +1,51 @@
+1. The algebra
+   ok   nested grids: 11, 21, 40 positions per side, each grid inside the next, all reaching both edges (0.2 and 19.7 A)
+   ok   on an uneven 6 x 7 grid the factorised mean, variance, and variance of a mean over two blocks equal the plain formulas (largest difference 4e-15)
+   ok   a known smooth field under 0.20 of noise per sample is recovered to 0.038 (pooling over neighbours), with error bars covering 97%; the scatter the model finds is 0.198
+
+2. On the stored volume with noise added: the model against plain interpolation of the same columns
+   ok   the same 1,600 columns: interpolation 0.065 Hz and 7.8 meV; the model 0.033 Hz and 1.9 meV (offset +1.0, contrast 1.7)
+   ok   the model's error bars cover 95% of the stored values (accept 93-99.5%) and 97% of the energies (accept 85% or more)
+   ok   on a 1 A grid (too coarse below about 1 A): interpolation 0.057 Hz (0.075 below 1 A) and 6.2 meV; the model 0.050 Hz (0.075 below 1 A) and 2.5 meV, recovering 91% of the scatter at the closest plane as structure finer than the grid
+   ok   from the columns alone: a 2 A grid is too coarse below 1.1 A (check table: 2), a 1 A grid below 1.0 A (check table: 1), a 0.5 A grid below 0.0 A (check table: fine enough everywhere)
+   note what the model learned, at 0 / 1 / 3 / 5 A: length 1.4 / 2.1 / 5.0 / 11.7 A; white scatter 0.054 / 0.000 / 0.032 / 0.029 Hz (the stored volume's pixel noise is 0.026 / 0.016 / 0.024 / 0.029)
+
+3. On the simulator: are short columns more efficient?
+   ok   below 1 A, a full column (0-10 A, 0.60 s) errs by 0.039 Hz and a short one (0-1.5 A, 0.39 s) by 0.046 Hz: error times root of time 0.0300 against 0.0287. No gain, and the short column is poor at its own top (0.07 Hz)
+
+4. The benchmark runs
+   ok   131 of 131 cached lateral-model runs are scored with the substrate curve from the extra corner columns
+   ok   14 of 14 runs of the model suite are cached
+   ok   the 163 s run rebuilt from its saved columns with the present code: 2.1052 meV, cached 2.1052
+   ok   at equal time, against the best interpolated run on any grid: the model has the lower energy error in 14 of 14 runs, and the lower error in both quantities in 13 of 14
+   note 1 A grid, 0.25 s columns, 163 s: 0.061 Hz and 2.1 meV; best interpolated run within that time 0.072 Hz and 5.5 meV; no step-and-wait run is that short
+   note 1 A grid, 0.5 s columns, 261 s: 0.052 Hz and 2.2 meV; best interpolated run within that time 0.058 Hz and 5.0 meV; best step and wait 0.166 Hz and 8.0 meV
+   note 0.5 A grid, 0.15 s columns, 425 s: 0.057 Hz and 2.7 meV; best interpolated run within that time 0.058 Hz and 5.0 meV; best step and wait 0.161 Hz and 5.9 meV
+   note 1 A grid, 1 s columns, 458 s: 0.048 Hz and 2.1 meV; best interpolated run within that time 0.052 Hz and 4.6 meV; best step and wait 0.161 Hz and 5.9 meV
+   note 0.5 A grid, 0.25 s columns, 578 s: 0.042 Hz and 2.0 meV; best interpolated run within that time 0.052 Hz and 4.6 meV; best step and wait 0.159 Hz and 5.0 meV
+   note 0.5 A grid, 0.5 s columns, 969 s: 0.032 Hz and 1.7 meV; best interpolated run within that time 0.047 Hz and 3.9 meV; best step and wait 0.067 Hz and 5.0 meV
+   ok   frequency-shift error bars cover 96% at the median run (91% to 99%); accept a median of 90-99% and no run below 85%
+   note energy error bars cover 100% at the median run (100% to 100%): too wide. Over the 14 runs the offset common to all positions is 0.8 meV rms and the contrast between positions 2.1 meV
+   ok   the organizers' pipeline on the full volume: 5.8 meV. Below it: the model from 163 s (2.1 meV); interpolated columns from 129 s (5.5 meV); step and wait from 565 s (5.0 meV)
+   ok   in the runs, from measured columns alone: a 2 A grid is too coarse below 0.7 to 1.4 A, a 1 A grid below 0.2 to 1.0 A (check table: 2 and 1 A)
+   note 'active beats uniform': the plan expected adaptive placement to win. It does not on this sample (study_adaptive_placement.py: 28% less time for 36% more energy error); what wins is the model, on a uniform grid of short columns
+
+RESULT: all checks passed
+       22.05 real        21.32 user         0.41 sys
+          2554167296  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              212675  page reclaims
+                 258  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                2203  voluntary context switches
+                 884  involuntary context switches
+        313702878135  instructions retired
+         81796432139  cycles elapsed
+          2937670296  peak memory footprint

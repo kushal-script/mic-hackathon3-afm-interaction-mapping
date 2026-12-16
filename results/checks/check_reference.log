@@ -1,0 +1,62 @@
+1. Build, save, load
+   ok   built in 0.9 s; saved (43 MB) and loaded back, energies equal within 4e-06 meV
+   ok   the saved reference at data/derived/reference.npz is current: lattice 200 x 200 positions x 100 heights (0 to 10 A)
+   note molecule-specific energy at the closest plane: -95.3 meV at the current maximum (9.9, 10.0), -105.8 meV at the deepest site (8.9, 8.1), -49.3 meV on a repulsive lobe
+   note substrate energy at the closest plane -861.9 meV (zero at 30 A); 'over the molecule' is 66% of the frame
+
+2. Fixed by the data
+   ok   pushed back through the exact formula, the reference reproduces its frequency shift to 0.0009 Hz rms (largest 0.027 Hz; accept 0.002 rms)
+   ok   40 or 60 basis functions, smoothing varied over eight orders of magnitude: the energy at the closest plane moves by at most 0.013 meV anywhere over the molecule (accept 0.1)
+
+3. Done when: consistent with the audit's -87 meV at the centre
+   ok   the audit's own calculation (Sader-Jarvis to 30 A at the frame centre) gives -86.8 meV again (audit: -86.8)
+   ok   same input, same range (to 10 A): exact conversion -95.3 meV, Sader-Jarvis -89.7 meV. Sader-Jarvis is 6% shallow at five sites (5% to 6%), as on the test wells of check_pes.py (accept 3-8%)
+   note so the three numbers at the frame centre are: -86.8 (audit: Sader-Jarvis to 30 A), -89.7 (Sader-Jarvis to 10 A), -95.3 (exact, to 10 A); the reference there, after the kernel above 1 A, is -96.5 meV
+   ok   pushed back through the measurement formula, the exact conversion's force reproduces the stored curves to 0.001 Hz, the Sader-Jarvis force to 0.176 Hz: the 6% is an error of Sader-Jarvis, not of the reference
+   note upper limit  7.5 A instead of 10: closest-plane energy over the molecule changes by +2.1 meV on average, 1.1 meV pixel to pixel
+   note upper limit 12.5 A instead of 10: closest-plane energy over the molecule changes by -0.9 meV on average, 0.5 meV pixel to pixel
+   note upper limit 15.0 A instead of 10: closest-plane energy over the molecule changes by -1.0 meV on average, 0.8 meV pixel to pixel
+
+4. Noise in the reference
+   ok   energy at the closest plane, without and with the kernel: scatter between neighbouring pixels 6.4 -> 0.9 meV; over bare gold in the corners 5.2 -> 1.6 meV
+   ok   above 1.4 A the kernel removes 0.0211 Hz over bare gold and 0.0228 Hz over the molecule: noise, with at most 0.0085 Hz of structure
+   note at the closest plane the same kernel would remove up to 0.39 Hz of real structure (0.049 Hz rms against 0.026 Hz of noise), which is why it is not applied at or below 1 A
+   note pixel noise of the stored volume by height: 0.026 Hz at 0 A, 0.016 at 1 A, 0.023 at 3 A, 0.029 at 5 A, 0.008 at 10 A
+
+5. Scores
+   ok   the truth scores zero in frequency shift and in energy
+   ok   truth plus 0.04 Hz of white noise: scored 0.0400 Hz, error bars cover 95.0%
+   ok   the same noise, independent at every height and pixel, costs 3.30 meV at the closest plane; the conversion predicts 3.27
+   ok   a curve added at every position (a substrate error): 0.166 Hz in frequency shift, 5.0e-14 meV in the molecule-specific energy
+   ok   exact values on a 0.5 A grid, interpolated: 1600 measured positions held out of the score; at the closest plane 0.048 Hz (the audit found 0.045)
+   note that estimate scores 0.030 Hz overall (0-1 A 0.031, 1-3 A 0.029, 3-10 A 0.031) and 5.6 meV in energy at the closest plane
+   note with the heights above 1 A pooled over 1.5 A before conversion, the same samples score 2.1 meV: the stored volume's pixel noise is a floor that only lateral pooling lowers, not longer dwell
+   ok   if every position was measured nothing is held out, and the score says so instead of failing
+
+6. The organizers' 2024 pipeline
+   ok   fit of a known curve (well 80 meV, exponent 4.5, equilibrium at 0.40 A) with 0.5 pN of noise, 200 times: 80.1 +- 0.5 meV, 4.50 +- 0.03, 0.398 A
+   ok   on the full volume in 1 s; the fit is meaningful at 100% of the positions over the molecule
+   ok   as their paper states: exponent below 6 (median 4.2); equilibrium within the first angstrom (median 0.42 A); offset 3.65 A in place of 3.2 changes the well depth by 1.4% (they: under 1%), the exponent by +14% (they: 5% per 0.15 A), the equilibrium height by +0.044 A
+   note their equilibrium energy over the molecule: median 47 meV, largest 94 meV (on silver they report 'less than 160 meV'); most attractive force -76 pN
+   ok   accuracy baseline: on the full volume their energy at the closest plane differs from the reference by 5.8 meV rms over the molecule (theirs is shallower by 5.1 meV on average)
+   note cut at 10 A like the reference, their pipeline differs by 3.8 meV rms (shallower by 3.4): this part is the method (Sader-Jarvis, and the kernel at the closest planes); the rest is the range above 10 A
+
+RESULT: all checks passed
+        7.70 real         7.21 user         0.34 sys
+          2250326016  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              157890  page reclaims
+                  68  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 792  voluntary context switches
+                 202  involuntary context switches
+         69851851714  instructions retired
+         28122625112  cycles elapsed
+          2289027232  peak memory footprint

@@ -1,0 +1,76 @@
+1. The machinery
+   ok   a run's key depends on its case, settings and seed, and on nothing else
+   ok   one run made (11 s of computing for 45 s of acquisition), saved, and found again in 0 ms
+   ok   its record carries both time counts (44.5 s, 39.4 s with free jumps), the scores (0.167 Hz, 13.6 meV) and the coverage (98%)
+   ok   a method's curve keeps only runs that improve on every faster run
+   ok   time to reach a given error is interpolated between runs (100.000 s expected, 100.000 found) and never extrapolated
+   ok   on runs made up so that step and wait needs four times as long, the comparison finds 4.0 at all five matches
+   ok   with a worse variant made in the same times, best against best is the better variant's own gain (4.00, 4.00, 4.00, 4.00, 4.00; pooled into one front with equal times resolved: 4.00, 4.00, 4.00, 4.00, 4.00)
+
+2. The standard suite, and the rules
+   ok   67 of 67 runs of the standard suite are cached
+   ok   every run calibrated itself from its own readings: Q within 1.3% of the case's true value in all 81 runs (accept 8%)
+   ok   error bars cover 96% of the truth at the median run, 86% at the worst, 99% at the most cautious (accept a median of 93-98% and no run below 80%)
+   note 4 runs cover less than 90%, all with long dwells on the 1 A grid: its positions fall between stored pixels, where the simulator's interpolation hides part of the pixel noise that the score, taken at the pixels, still contains
+   ok   both time counts are in every record; lateral settling is 10.7% of the time for columns with lateral model, 6.6% of the time for fitted columns, 6.8% of the time for fitted columns, weighted, 1.7% of the time for step and wait, 1.7% of the time for step and wait, weighted
+   note the suite is 18.4 hours of acquisition time, simulated in 195 minutes of computing
+
+3. Gate 2
+   ok   the error-against-time figures exist: figures/gate2_error_vs_time.png, figures/gate2_error_vs_time_cases.png
+   ok   simulator default, equal frequency shift error on the same grid, how many times longer step and wait takes: plain against plain 3.8 times (2.0 to 3.9, 6 matches); weighted against weighted 4.2 times (3.5 to 6.8, 6 matches); best against best 3.8 times (2.1 to 5.4, 10 matches)
+   ok   simulator default, equal energy error on the same grid, how many times longer step and wait takes: plain against plain 2.6 times (1.8 to 3.4, 7 matches); weighted against weighted 3.1 times (2.1 to 4.0, 7 matches); best against best 3.1 times (2.1 to 4.0, 7 matches)
+   note simulator default: the plan predicted about 8 times for the frequency shift, against a PLL read at face value during a glide; against step and wait at its best wait the benchmark finds 3.8
+   ok   published Q, equal frequency shift error on the same grid, how many times longer step and wait takes: plain against plain 3.4 times (2.1 to 3.6, 3 matches); weighted against weighted 3.8 times (3.8 to 3.8, 2 matches); best against best 3.4 times (2.2 to 3.6, 5 matches)
+   ok   published Q, equal energy error on the same grid, how many times longer step and wait takes: plain against plain 3.4 times (2.0 to 3.4, 3 matches); weighted against weighted 5.0 times (2.3 to 7.0, 4 matches); best against best 5.0 times (2.3 to 7.0, 4 matches)
+   note published Q: the plan predicted about 4 times for the frequency shift, against a PLL read at face value during a glide; against step and wait at its best wait the benchmark finds 3.4
+   ok   noisy sensor, equal frequency shift error on the same grid, how many times longer step and wait takes: plain against plain 1.7 times (1.2 to 2.1, 2 matches); weighted against weighted 2.0 times (1.7 to 2.2, 2 matches); best against best 2.1 times (1.4 to 2.1, 3 matches)
+   ok   noisy sensor, equal energy error on the same grid, how many times longer step and wait takes: plain against plain 1.4 times (1.1 to 1.8, 2 matches); weighted against weighted 1.8 times (1.5 to 2.1, 2 matches); best against best 1.8 times (1.5 to 2.1, 2 matches)
+   ok   the organizers' pipeline, given the full volume, is 5.8 meV from the reference; columns with lateral model first get below that in 163 s (columns with lateral model, 1 A grid, 2.1 meV); fitted columns first get below that in 129 s (fitted columns, weighted, 2 A grid, 5.5 meV); step and wait first get below that in 565 s (step and wait, weighted, 2 A grid, 5.0 meV)
+
+4. Robustness
+   ok   the three original cases are unchanged; a known run keeps its key (b11626aad55ff848); all 67 standard and 14 model runs are still found under their keys (81 cached runs of the original cases load)
+   ok   the robustness suite's 217 runs have distinct keys, none shared with an existing run; data files are named relative to the project
+   ok   with seeds 1, 2, 3 the view holds 804 runs, all with distinct keys; its seed-1 runs are the robustness suite's 217 and 51 runs of the standard and model suites
+   ok   quiet sensor: an instrument is built ({'deflection_noise_m_per_rthz': 5.5e-15}) and calibrates itself: Q 3000 against 3000 (0.0%), stage 14.7 ms (1.9%; accept 8% and 5%); 2 s of computing
+   ok   slow PLL: an instrument is built ({'pll_kp_hz_per_rad': 4.0, 'pll_ki_hz_per_rad_s': 150.0}) and calibrates itself: Q 2982 against 3000 (0.6%), stage 14.7 ms (1.8%; accept 8% and 5%); 2 s of computing
+   ok   fast PLL: an instrument is built ({'pll_kp_hz_per_rad': 16.0, 'pll_ki_hz_per_rad_s': 600.0}) and calibrates itself: Q 2994 against 3000 (0.2%), stage 14.8 ms (1.2%; accept 8% and 5%); 2 s of computing
+   ok   published drift: an instrument is built ({'quality_factor': 10000.0, 'drift_velocity_a_per_s': (0.0, 6.67e-05, -5e-05)}) and calibrates itself: Q 9909 against 10000 (0.9%), stage 14.9 ms (0.9%; accept 8% and 5%); drift reference usable, calibration and reference 8.9 s of acquisition; 3 s of computing
+   ok   60x drift: an instrument is built ({'quality_factor': 10000.0, 'drift_velocity_a_per_s': (0.0, 0.004, -0.003)}) and calibrates itself: Q 9916 against 10000 (0.8%), stage 14.9 ms (0.9%; accept 8% and 5%); drift reference usable, calibration and reference 8.9 s of acquisition; 2 s of computing
+   ok   twin sphere: an instrument is built ({'data_path': 'data/twins/twin_sphere.h5'}) and calibrates itself: Q 2980 against 3000 (0.7%), stage 14.7 ms (1.9%; accept 8% and 5%); 3 s of computing
+   ok   twin pyramid: an instrument is built ({'data_path': 'data/twins/twin_pyramid.h5'}) and calibrates itself: Q 2986 against 3000 (0.5%), stage 14.7 ms (1.7%; accept 8% and 5%); 3 s of computing
+   ok   twin pyramid tail: an instrument is built ({'data_path': 'data/twins/twin_pyramid_tail.h5'}) and calibrates itself: Q 2986 against 3000 (0.5%), stage 14.7 ms (1.7%; accept 8% and 5%); 3 s of computing
+   ok   published drift, uncorrected: an instrument is built ({'quality_factor': 10000.0, 'drift_velocity_a_per_s': (0.0, 6.67e-05, -5e-05)}) and calibrates itself: Q 9909 against 10000 (0.9%), stage 14.9 ms (0.9%; accept 8% and 5%); 3 s of computing
+   ok   60x drift, uncorrected: an instrument is built ({'quality_factor': 10000.0, 'drift_velocity_a_per_s': (0.0, 0.004, -0.003)}) and calibrates itself: Q 9916 against 10000 (0.8%), stage 14.9 ms (0.9%; accept 8% and 5%); 2 s of computing
+   ok   lateral drift, uncorrected: an instrument is built ({'quality_factor': 10000.0, 'drift_velocity_a_per_s': (0.0, 8.336e-05, 0.0)}) and calibrates itself: Q 9909 against 10000 (0.9%), stage 14.9 ms (0.9%; accept 8% and 5%); 2 s of computing
+   ok   twin sphere: its own reference (data/derived/twin_refs/twin_sphere.npz) is 0.076 meV rms from its stored truth at the closest plane over the molecule, 0.454 max (accept 2: check_twin.py reports 0.08 on the pyramid and accepts 2); 1 s
+   ok   twin pyramid: its own reference (data/derived/twin_refs/twin_pyramid.npz) is 0.078 meV rms from its stored truth at the closest plane over the molecule, 0.535 max (accept 0.1: check_twin.py reports 0.08 on the pyramid and accepts 2); 1 s
+   ok   twin pyramid tail: its own reference (data/derived/twin_refs/twin_pyramid_tail.npz) is 0.078 meV rms from its stored truth at the closest plane over the molecule, 0.584 max (accept 2: check_twin.py reports 0.08 on the pyramid and accepts 2); 1 s
+   ok   data/derived/reference.npz was not touched
+   ok   twin pyramid, 2 A grid, 0.25 s columns (10 s of computing): 12.56 meV against its own reference, 12.56 meV against its stored truth; they differ by no more than the reference does from the truth (0.078 meV), as they must; 0.210 Hz
+   ok   new records carry every column's miss in a drifting world (116 columns, 0 over 0.1 A, as counted) and the substrate curve's part of the energy offset (60x drift: +1.17 of +0.66 meV; twin pyramid: -0.65 of -3.05 meV)
+   ok   60x drift, same run with tracking (12 s of computing against 9 s without drift): reference and 3 checks (3 kept) cost 10.8 s of acquisition (56 s in all, 45 s at published Q); velocity within 7e-05 A/s of the truth (accept 1e-4), correction on in y and z; 0.165 Hz and 9.2 meV against 0.164 Hz and 10.0 meV at published Q (accept 0.03 Hz more); its 116 columns were really 0.004 A (median; max 0.05) from where they were asked laterally and 0.001 A (0.04) in height (accept medians of 0.05), the drift having carried the sample 0.28 A by the end
+   note drift tracking added about 3 s of computing to this run (benchmark.TRACKING_COMPUTE_S = 10 s in the estimate)
+   ok   a setting run with two seeds is one row of the view, with each score the mean over the seeds (23 settings of published Q, seeds 1 and 2)
+   ok   the robustness view needs 268 runs in 14 cases and every one is a job of the suite or of the standard and model suites; on made-up runs for all of them the report fills every case, compares every pair of methods, and the figure draws; jobs by case: quiet sensor 17, slow PLL 23, fast PLL 23, published drift 23, 60x drift 23, twin sphere 17, twin pyramid 17, twin pyramid tail 17, published drift, uncorrected 17, 60x drift, uncorrected 17, lateral drift, uncorrected 17, published Q 6
+   note the robustness suite: 217 runs, 52.6 hours of acquisition, about 6.3 hours of computing at the cached runs' speed, 16 minutes on 24 processes
+   note the view with seeds 1, 2, 3: 0 of its 804 runs not yet made, about 0 minutes on 24 processes at the cached runs' speed
+
+RESULT: all checks passed
+       72.58 real        71.37 user         0.88 sys
+          3279814656  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              276545  page reclaims
+                 158  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                2234  voluntary context switches
+                3450  involuntary context switches
+       1018297753702  instructions retired
+        272463915126  cycles elapsed
+          3444739096  peak memory footprint

@@ -1,0 +1,50 @@
+1. Registration alone, on the true current image without noise (the default patch: 11 x 11 at 0.25 A)
+   ok   shifts up to 0.03 A recovered within 0.0019 A (accept 0.002)
+   ok   shifts of 0.1 to 0.4 A recovered within 9% of the shift (accept 15%; checks are null measurements, so this scale error does not reach the estimate)
+   ok   a shift beyond what the patch can register (0.5 A) is flagged, not reported as a value
+
+2. Calibration under drift (three seeds each; the worst case is shown)
+   ok   1e-3 A/s: Q within 2.0%, time constant within 1.4% (accept 5%); vertical drift from the legs within 1.6 of its error bars (accept 3; the bar is 1e-02 A/s, so the legs only catch very fast drift)
+   ok   2e-3 A/s: Q within 2.0%, time constant within 1.4% (accept 5%); vertical drift from the legs within 1.5 of its error bars (accept 3; the bar is 1e-02 A/s, so the legs only catch very fast drift)
+   ok   5e-3 A/s: Q within 2.0%, time constant within 1.4% (accept 5%); vertical drift from the legs within 1.3 of its error bars (accept 3; the bar is 1e-02 A/s, so the legs only catch very fast drift)
+
+3. Tracking: a reference, then four checks over about 45 s (two seeds each; the worst case is shown)
+   ok   no drift: velocity within 2.1e-05 A/s of the truth (accept 1e-4), 1.7 error bars (accept 3); error bar 3e-05 A/s; correction off
+   ok   published drift, 8e-5 A/s: velocity within 3.9e-05 A/s of the truth (accept 1e-4), 1.2 error bars (accept 3); error bar 3e-05 A/s; correction on
+   ok   1e-3 A/s: velocity within 3.3e-05 A/s of the truth (accept 1e-4), 1.2 error bars (accept 3); error bar 4e-05 A/s; correction on
+   ok   2e-3 A/s: velocity within 4.3e-05 A/s of the truth (accept 1e-4), 0.7 error bars (accept 3); error bar 6e-05 A/s; correction on
+   ok   5e-3 A/s: velocity within 4.1e-05 A/s of the truth (accept 1e-4), 1.1 error bars (accept 3); error bar 4e-05 A/s; correction on; reference renewed once per run
+        the reference (two line scans to find the current peak, two patches) cost 5.4 s; each check costs one patch, about 1.6 s
+
+4. Benefit, about 40 s into a run: error against the truth at the positions asked for
+   ok   no drift: columns below 3 A 0.036 Hz with correction, 0.039 Hz without; pass at 0.5 A 0.063 Hz with, 0.054 Hz without; drift moves took 12.2 s of 46 s
+   ok   1e-3 A/s: columns below 3 A 0.036 Hz with correction, 0.095 Hz without; pass at 0.5 A 0.065 Hz with, 0.109 Hz without; drift moves took 12.4 s of 47 s
+   ok   2e-3 A/s: columns below 3 A 0.037 Hz with correction, 0.168 Hz without; pass at 0.5 A 0.060 Hz with, 0.244 Hz without; drift moves took 12.4 s of 47 s
+   ok   5e-3 A/s: columns below 3 A 0.034 Hz with correction, 0.898 Hz without; pass at 0.5 A 0.051 Hz with, 1.344 Hz without; drift moves took 15.7 s of 50 s
+
+5. Edges of the stored volume, with no correction at all
+   ok   drift towards the surface and out of the field: the simulator refused 1038 commands, each was pulled back inside, and columns and an edge pass completed; time accounting still exact
+   ok   drift away from the surface: after 33 s the closest plane is out of reach; the column reports its lowest height as 0.163 A, the truth is 0.165 A (accept 0.01)
+
+6. A place with nothing to register
+   ok   a patch at (2, 2), where the current is about 1 pA: predicted precision 0.03 A, reference marked unusable; the check was declined, cost no time and switched nothing on
+
+RESULT: all checks passed
+      183.09 real       182.31 user         0.29 sys
+          1122598912  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               86437  page reclaims
+                   4  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   5  voluntary context switches
+               17518  involuntary context switches
+       2825005724932  instructions retired
+        688174004875  cycles elapsed
+          1111770432  peak memory footprint

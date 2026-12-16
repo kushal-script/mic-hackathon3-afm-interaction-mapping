@@ -1,0 +1,89 @@
+1. Format: TipVoxel, FastSimulator, Instrument (each twin in its own child process)
+   ok   twin_sphere: passes TipVoxel's validation; float32, chunks (40, 40, 64), lzf with shuffle, as the real file; amplitude 40 pm as in the spec; spec in the file equals the truth's; noise profiles present; 250 MB + truth 113 MB
+   ok   twin_sphere: loads in FastSimulator (1.1 s); 20 measurements at 4 positions x 5 heights are finite; bounds identical to the real file's (x 0-19.9, y 0-19.9, z 0-30 A)
+   ok   twin_sphere: Instrument(data_path=twin, seed=1) builds its noise model from the file, calibrates and runs a 0.5 s column over the molecule: 0.035 Hz rms from the stored values (accept 0.1; the real file gives 0.03-0.04), 2 s of computing
+   ok   twin_pyramid: passes TipVoxel's validation; float32, chunks (40, 40, 64), lzf with shuffle, as the real file; amplitude 40 pm as in the spec; spec in the file equals the truth's; noise profiles present; 248 MB + truth 154 MB
+   ok   twin_pyramid: loads in FastSimulator (1.1 s); 20 measurements at 4 positions x 5 heights are finite; bounds identical to the real file's (x 0-19.9, y 0-19.9, z 0-30 A)
+   ok   twin_pyramid: Instrument(data_path=twin, seed=1) builds its noise model from the file, calibrates and runs a 0.5 s column over the molecule: 0.035 Hz rms from the stored values (accept 0.1; the real file gives 0.03-0.04), 2 s of computing
+
+2. Forward model: stored frequency shift against pes.frequency_shift_from_gradient on the analytic gradient
+   ok   twin_sphere: all 3001 heights, worst 4.0e-07 of the column's range (2.9e-06 Hz; accept 1e-3): molecule centre 7.0e-07 Hz of 9.19; atom (C next to N) 2.9e-06 Hz of 7.28; ring centre 1.8e-06 Hz of 6.59; bare corner 1.2e-07 Hz of 3.57 (1 s)
+   ok   twin_pyramid: all 3001 heights, worst 4.0e-07 of the column's range (2.9e-06 Hz; accept 1e-3): molecule centre 6.4e-07 Hz of 9.79; atom (C next to N) 2.9e-06 Hz of 7.32; ring centre 1.8e-06 Hz of 6.80; bare corner 1.2e-07 Hz of 3.70 (3 s)
+   ok   twin_sphere: analytic force and force gradient equal central differences of the energy and of the force, every part (relative to the part's largest value; accept 1e-5): substrate 1e-10 / 3e-10; tip_body 9e-10 / 1e-09; apex 5e-08 / 4e-08; apex_dipole 0e+00 / 0e+00
+   ok   twin_pyramid: analytic force and force gradient equal central differences of the energy and of the force, every part (relative to the part's largest value; accept 1e-5): substrate 1e-10 / 3e-10; tip_body 7e-10 / 1e-09; apex 5e-08 / 4e-08; apex_dipole 3e-09 / 4e-09
+
+3. Done when: potential to frequency shift and back agrees within 1%
+   note metric: for each column, the largest error over all heights of the energy converted from the stored frequency shift (pes.conversion_matrices, the exact conversion), divided by the true energy at the closest plane; the truth under the conversion's convention U(z) - U(zt) - F(zt)(zt - z). Forces: largest error over the heights divided by the largest true force. Molecule-specific energy: the same conversion to 10 A of the column minus the mean of the four 1 A corner squares, against the true total treated the same way (as reference.py); error in meV at every height
+   ok   twin_sphere, zero at 30 A: energy within 2.0e-06 of its closest-plane value (true closest-plane energies -967, -953, -943, -840 meV at the four columns), force within 9.8e-05 (done when: 1%)
+   ok   twin_sphere, zero at 30 A, regression: energy 2.0e-06 (accept 1e-4, i.e. 0.04-0.1 meV), force 9.8e-05 (accept 1e-3)
+   ok   twin_sphere, zero at 10 A: energy within 3.8e-06 of its closest-plane value (true closest-plane energies -523, -509, -500, -399 meV at the four columns), force within 2.6e-04 (done when: 1%)
+   ok   twin_sphere, zero at 10 A, regression: energy 3.8e-06 (accept 1e-4, i.e. 0.04-0.1 meV), force 2.6e-04 (accept 1e-3)
+   ok   twin_sphere: molecule-specific energy at the closest plane converted -124.52, -110.65, -101.29, -0.95 against true -124.52, -110.65, -101.29, -0.95 meV; largest difference over all heights 0.0022 meV (accept 1% of the centre's 125 meV, and 0.01 meV)
+   ok   twin_pyramid, zero at 30 A: energy within 2.0e-06 of its closest-plane value (true closest-plane energies -986, -960, -949, -852 meV at the four columns), force within 1.0e-04 (done when: 1%)
+   ok   twin_pyramid, zero at 30 A, regression: energy 2.0e-06 (accept 1e-4, i.e. 0.04-0.1 meV), force 1.0e-04 (accept 1e-3)
+   ok   twin_pyramid, zero at 10 A: energy within 3.9e-06 of its closest-plane value (true closest-plane energies -539, -513, -503, -409 meV at the four columns), force within 2.6e-04 (done when: 1%)
+   ok   twin_pyramid, zero at 10 A, regression: energy 3.9e-06 (accept 1e-4, i.e. 0.04-0.1 meV), force 2.6e-04 (accept 1e-3)
+   ok   twin_pyramid: molecule-specific energy at the closest plane converted -133.04, -106.96, -97.01, -2.92 against true -133.04, -106.96, -97.01, -2.92 meV; largest difference over all heights 0.0023 meV (accept 1% of the centre's 133 meV, and 0.01 meV)
+   note twin_pyramid at 60 pm (columns only): the amplitude is used: at the closest plane over the atom -2.964 Hz at 60 pm against +0.173 Hz at 40 pm; over the corner -3.512 against -3.745
+   ok   twin_pyramid at 60 pm (columns only), zero at 30 A: energy within 2.3e-06 of its closest-plane value (true closest-plane energies -986, -960, -949, -852 meV at the four columns), force within 1.1e-04 (done when: 1%)
+   ok   twin_pyramid at 60 pm (columns only), zero at 30 A, regression: energy 2.3e-06 (accept 1e-4, i.e. 0.04-0.1 meV), force 1.1e-04 (accept 1e-3)
+   ok   twin_pyramid at 60 pm (columns only), zero at 10 A: energy within 3.6e-06 of its closest-plane value (true closest-plane energies -539, -513, -503, -409 meV at the four columns), force within 1.7e-04 (done when: 1%)
+   ok   twin_pyramid at 60 pm (columns only), zero at 10 A, regression: energy 3.6e-06 (accept 1e-4, i.e. 0.04-0.1 meV), force 1.7e-04 (accept 1e-3)
+   ok   twin_pyramid at 60 pm (columns only): molecule-specific energy at the closest plane converted -133.04, -106.96, -97.01, -2.92 against true -133.04, -106.96, -97.01, -2.92 meV; largest difference over all heights 0.0021 meV (accept 1% of the centre's 133 meV, and 0.01 meV)
+
+4. The parts
+   ok   twin_sphere: the stored parts equal the analytic ones (6.0e-05 meV, float32; accept 1e-3) and sum to the total energy; their frequency shifts sum to the stored volume (2.6e-03 Hz, linear interpolation of the 0.01 A axis; accept 5e-3) and each equals pes on its own gradient (4.8e-07 Hz; accept 1e-5)
+   note twin_sphere: at the closest plane, molecule centre: substrate -1396, tip body -75.7, apex -62.8, apex dipole 0.0 meV (zero at infinity); molecule-specific parts -138.5 to -8.4 meV over the frame
+   ok   twin_pyramid: the stored parts equal the analytic ones (6.1e-05 meV, float32; accept 1e-3) and sum to the total energy; their frequency shifts sum to the stored volume (2.6e-03 Hz, linear interpolation of the 0.01 A axis; accept 5e-3) and each equals pes on its own gradient (4.8e-07 Hz; accept 1e-5)
+   note twin_pyramid: at the closest plane, molecule centre: substrate -1396, tip body -87.2, apex -62.8, apex dipole -7.8 meV (zero at infinity); molecule-specific parts -157.9 to -14.1 meV over the frame
+
+   the tip-body window: largest frequency-shift contrast with the corners, per part (Hz)
+   ok   twin_sphere: apex (Lennard-Jones) below 0.01 Hz at every height of 3-7.5 A (largest 0.0000), and the tip body at least 5 times apex + dipole there (smallest ratio 6403): 1.97 A body 0.555, apex 1.175, dipole 0.000; 2.97 A body 0.300, apex 0.001, dipole 0.000; 3.94 A body 0.172, apex 0.000, dipole 0.000; 5.00 A body 0.098, apex 0.000, dipole 0.000; 7.46 A body 0.030, apex 0.000, dipole 0.000
+   ok   twin_pyramid: apex (Lennard-Jones) below 0.01 Hz at every height of 3-7.5 A (largest 0.0000), and the tip body at least 5 times apex + dipole there (smallest ratio 10): 1.97 A body 0.528, apex 1.175, dipole 0.087; 2.97 A body 0.302, apex 0.001, dipole 0.030; 3.94 A body 0.182, apex 0.000, dipole 0.015; 5.00 A body 0.109, apex 0.000, dipole 0.008; 7.46 A body 0.037, apex 0.000, dipole 0.003
+
+   the plan's split, noise-free, on what piece 9 sees: the sphere form (no element weights, free lateral offset) plus a free constant per height,
+   fitted to the molecule-specific frequency shift (tip body + apex + dipole) in 3-7.5 A every 8th pixel; apex = molecule-specific energy - sphere,
+   scored at the closest plane against the true apex + dipole, both in reference.py's convention, over the molecule (true energy below -20 meV)
+   ok   twin_sphere (true C 14000, R 6, h0 6): recovered C 13997 meV A^3, R 6.00 A, h0 6.00 A, offset (-0.00, -0.00) A; noise-free chi^2 0 over 16875 values at 0.04 Hz; apex error at the closest plane 0.00 meV rms, 0.00 max (true apex + dipole -62.8 to -0.9 meV); parameters within 2.1e-04 (accept 1%, and 0.5 meV) (4 s)
+   ok   twin_pyramid: a sphere cannot stand in for this tip body: C 9247 meV A^3, R 14.83 A, h0 6.68 A, offset (+0.59, +0.44) A; noise-free chi^2 1267 over 16875 values at 0.04 Hz; apex error at the closest plane 4.93 meV rms, 9.41 max (true apex + dipole -71.2 to -0.4 meV); that is 8 times the substrate tilt left in the reference's molecule-specific energy (0.60 meV rms) (accept 3 meV rms and 3 times) (3 s)
+   note twin_pyramid: the same fit to the tip body alone (shape only, no apex or dipole leak): C 14630, R 11.12, h0 7.11; it misplaces 4.71 meV rms (9.00 max) of tip-body energy at the closest plane, out of a true tip-body contrast of -61.9 to -9.2 meV; the misfit in the window is 0.0102 Hz rms per pixel, below the 0.04 Hz noise, chi^2 1105 over 16875 values (4 s)
+
+   formula self-consistency (not a test of piece 9): the plan's form, no element weights, fitted to the sphere twin's isolated true tip-body energy
+   ok   twin_sphere: C 14000, R 6.0000, h0 6.0000, offset (-0.0000, -0.0000); rms residual 2.5e-08 of the signal; parameters within 1.1e-08. The twin's tip body is exactly the plan's form, so piece 9 can be held to recovering it
+
+5. Realism, against the real volume (data/derived/reference.npz, read only)
+   note real volume: closest plane -7.24 to +1.91 Hz; contrast with the corners 0 A -2.33..+6.82, 1 A -3.13..+0.11, 3 A -0.65..+0.09, 5 A -0.23..+0.10, 7.5 A -0.19..+0.06 Hz; the four corner squares differ by 0.067 Hz at the closest plane and 0.012 at 3 A; substrate -862 meV at the closest plane (zero at 30 A); molecule-specific energy -106 meV at its deepest
+   note twin_sphere: closest plane -9.08 to +1.86 Hz; contrast 0 A -5.48..+5.46, 1 A -4.31..+0.04, 3 A -0.30..+0.02, 5 A -0.10..+0.01, 7.5 A -0.03..+0.00 Hz; corners differ by 0.075 Hz at the closest plane and 0.023 at 3 A; substrate -829 meV; molecule-specific -125 meV at its deepest; apex well -63 meV (-63 with the dipole); tip-body contrast alone 0.300 Hz at 3 A, 0.098 Hz at 5 A, 0.037 Hz at 7 A
+   ok   twin_sphere: not grossly off (closest plane within -15..+10 Hz, contrast at 3 A within 3x of the real, substrate within 2x, apex well 50-160 meV, tip-body contrast 0.1-0.6 Hz at 3 A and 0.02-0.2 Hz at 5 A, corner spread below 4 times the real)
+   note twin_pyramid: closest plane -9.78 to +2.73 Hz; contrast 0 A -6.07..+6.44, 1 A -4.46..+0.07, 3 A -0.33..+0.03, 5 A -0.11..+0.01, 7.5 A -0.04..+0.01 Hz; corners differ by 0.186 Hz at the closest plane and 0.037 at 3 A; substrate -829 meV; molecule-specific -133 meV at its deepest; apex well -63 meV (-71 with the dipole); tip-body contrast alone 0.302 Hz at 3 A, 0.109 Hz at 5 A, 0.045 Hz at 7 A
+   ok   twin_pyramid: not grossly off (closest plane within -15..+10 Hz, contrast at 3 A within 3x of the real, substrate within 2x, apex well 50-160 meV, tip-body contrast 0.1-0.6 Hz at 3 A and 0.02-0.2 Hz at 5 A, corner spread below 4 times the real)
+   ok   pixel_noise option (twin_pyramid, rows 0-39): measured with Reference.build's own estimator at the 100 lattice heights, twin / real median 0-1 A 0.92, 1-3 A 0.98, 3-10 A 0.96 (accept 0.9-1.1; 5-95% of heights 0.86-1.11); none at the top plane, where the real file is a constant; the same row drawn twice is identical (0 s)
+   ok   plane_interpolation option (twin_pyramid, the four test columns): equal to the clean volume at the 38 planes (4e-15 Hz), current exactly zero from 3 A up and never negative; between the planes the spline departs from the clean volume by at most 0-1 A 0.0084, 1-3 A 0.0047, 3-10 A 0.0009, 10-30 A 0.0003 Hz
+
+6. Determinism: columns regenerated from the spec stored in the file
+   ok   twin_sphere: 5 random columns, all 3001 heights, frequency shift and current bit-identical to the file
+   ok   twin_pyramid: 5 random columns, all 3001 heights, frequency shift and current bit-identical to the file
+
+7. Reference.build on a twin (not saved; Reference.get is never called on a twin)
+   ok   twin_pyramid: built in 1 s. Its molecule-specific energy at the closest plane differs from the truth by 0.08 meV rms over the molecule (75% of the frame), 0.53 max, +0.01 at the centre (truth -133.0); without the 5 x 5 kernel above 1 A the difference is 0.001 meV rms, so the kernel's blur is the whole difference (accept 2 and 0.5)
+   note twin_pyramid: deepest reference energy -133.0 meV at [10.4, 9.4], truth -133.0; reference substrate -848 meV at the closest plane, truth (corner mean) -848
+
+RESULT: all checks passed
+       31.48 real        30.68 user         0.69 sys
+          1712586752  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              352481  page reclaims
+                  10  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                 304  voluntary context switches
+                4423  involuntary context switches
+        288716016372  instructions retired
+         86988483817  cycles elapsed
+          1683638096  peak memory footprint

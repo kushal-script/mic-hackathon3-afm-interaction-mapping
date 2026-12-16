@@ -1,0 +1,57 @@
+1. Formulas, for f0 = 28,520 Hz, k = 2080 N/m, A = 40 pm, 5 K, 22 fm/rtHz
+   ok   thermal density, Q 10,000 (mHz/rtHz): 4.339 (expected 4.34, tolerance 1%)
+   ok   oscillator density, Q 10,000 (mHz/rtHz): 1.109 (expected 1.11, tolerance 1%)
+   ok   detector noise at 20 Hz (Hz): 0.04017 (expected 0.0402, tolerance 1%)
+   ok   bandwidth for 0.04 Hz, Q 10,000 (Hz): 18.29 (expected 18.3, tolerance 1%)
+   ok   bandwidth for 0.04 Hz, Q 3,000 (Hz): 13.88 (expected 13.9, tolerance 1%)
+   ok   thermal density, Q 3,000 (mHz/rtHz): 7.923 (expected 7.92, tolerance 1%)
+
+2. Simulated readings against the formulas (static tip, 1 ms dwell, 400 s of readings, ideal low-pass at B)
+   all three sources, Q 10,000
+   ok      standard deviation at B =    5 Hz: 0.0113 (expected 0.0112, tolerance 10%)
+   ok      standard deviation at B =   10 Hz: 0.02031 (expected 0.02006, tolerance 10%)
+   ok      standard deviation at B =   20 Hz: 0.0449 (expected 0.04488, tolerance 10%)
+   ok      standard deviation at B =   50 Hz: 0.1615 (expected 0.1619, tolerance 10%)
+   all three sources, Q 3,000
+   ok      standard deviation at B =    5 Hz: 0.02045 (expected 0.02018, tolerance 10%)
+   ok      standard deviation at B =   10 Hz: 0.03122 (expected 0.03108, tolerance 10%)
+   ok      standard deviation at B =   20 Hz: 0.05598 (expected 0.05605, tolerance 10%)
+   ok      standard deviation at B =   50 Hz: 0.1688 (expected 0.1704, tolerance 10%)
+   thermal only (detector switched off)
+   ok      standard deviation at B =    5 Hz: 0.009863 (expected 0.009703, tolerance 10%)
+   ok      standard deviation at B =   10 Hz: 0.01388 (expected 0.01372, tolerance 10%)
+   ok      standard deviation at B =   20 Hz: 0.01952 (expected 0.01941, tolerance 10%)
+   ok      standard deviation at B =   50 Hz: 0.03078 (expected 0.03068, tolerance 10%)
+   detector and oscillator only (0 K)
+   ok      standard deviation at B =    5 Hz: 0.005673 (expected 0.0056, tolerance 10%)
+   ok      standard deviation at B =   10 Hz: 0.01475 (expected 0.01463, tolerance 10%)
+   ok      standard deviation at B =   20 Hz: 0.04132 (expected 0.04047, tolerance 10%)
+   ok      standard deviation at B =   50 Hz: 0.1587 (expected 0.159, tolerance 10%)
+
+3. Whitening
+   ok   no thermal noise: equals the phase-only transform (largest difference 3.7e-13)
+   ok   with thermal noise: whitened covariance is the identity (largest deviation 4.4e-15)
+
+4. A fitted column under the full model (real centre column if the data file is present)
+   ok   Q 10,000: 0.5 s column + 20 ms hold, RMS error 0.027 Hz, error at the closest plane 0.033 Hz, 95% bands cover 96% (accept 90-99%)
+   ok   Q 3,000: 0.5 s column + 20 ms hold, RMS error 0.038 Hz, error at the closest plane 0.057 Hz, 95% bands cover 95% (accept 90-99%)
+
+RESULT: all checks passed
+        1.31 real         1.24 user         0.05 sys
+           227328000  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               25434  page reclaims
+                  83  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  18  voluntary context switches
+                 118  involuntary context switches
+         19590033268  instructions retired
+          4844701499  cycles elapsed
+           197493432  peak memory footprint

@@ -1,0 +1,39 @@
+1. Forward model
+   ok   sinusoidal force gradient, wavelengths 0.5-4 A: largest relative deviation from the Bessel formula 1.6e-14
+   ok   at the blind wavelength (0.656 A) the response is 8.6e-06 Hz per N/m
+   ok   force form and gradient form of the integral agree (4.5e-13 Hz of 1441.2)
+   ok   matrix form against direct evaluation with 400 nodes, random rough coefficients: relative deviation 1.0e-04
+
+2. Test wells of known depth: -150 meV, minimum at 1.5 A, data from 0.9 A to 10 A (shifted so the data start at 0)
+   decay length | conversion: depth, force minimum | Sader-Jarvis: depth, force minimum   (true depth -150.00 meV)
+   ok   0.30 A |  -150.00 meV (-0.00%),  -400.5 pN (-0.00%) |  -149.05 meV (-0.63%),  -398.1 pN (-0.62%)   (true force minimum -400.5 pN)
+   ok   0.55 A |  -150.00 meV (-0.00%),  -218.5 pN (+0.00%) |  -140.57 meV (-6.28%),  -204.8 pN (-6.28%)   (true force minimum -218.5 pN)
+   ok   0.80 A |  -149.97 meV (-0.00%),  -150.2 pN (-0.00%) |  -139.22 meV (-7.17%),  -139.4 pN (-7.16%)   (true force minimum -150.2 pN)
+
+3. With noise: 0.04 Hz independent noise on 100 heights, 300 draws (0.55 A well)
+   ok   energy error bars cover the truth 96% of the time (accept 90-99%); depth -149.7 +/- 3.0 meV, mean error bar 2.0 meV
+
+4. End to end on the simulator: instrument column -> conversion, against the true column converted without noise
+   ok   molecule centre: reference energy at the closest plane   -603.8 meV (Sader-Jarvis   -598.6); measured columns are off by 6.6 meV RMS over 0-6 A, 9.9 meV at the closest plane; error bars cover 98% (accept 85% or more)
+   ok   repulsive lobe: reference energy at the closest plane   -545.2 meV (Sader-Jarvis   -540.8); measured columns are off by 7.3 meV RMS over 0-6 A, 11.2 meV at the closest plane; error bars cover 100% (accept 85% or more)
+   ok   bare gold corner: reference energy at the closest plane   -504.0 meV (Sader-Jarvis   -504.2); measured columns are off by 3.4 meV RMS over 0-6 A, 5.8 meV at the closest plane; error bars cover 100% (accept 85% or more)
+
+RESULT: all checks passed
+        5.16 real         5.02 user         0.13 sys
+          1128398848  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               82850  page reclaims
+                   4  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   6  voluntary context switches
+                 417  involuntary context switches
+         69624990342  instructions retired
+         19356232648  cycles elapsed
+          1096418624  peak memory footprint

@@ -1,0 +1,130 @@
+
+1. The rules (real volume, seed 7)
+   note 1.0 episode A: 30 columns and one pass, seed 7, 14.70 s simulated, 3.6 s computing; E_0 63.2603 meV, end 12.3134 meV
+   ok   1.1 reset returns (obs, info) and step a 5-tuple; step before reset raises (True), after the end raises (True); a second reset gives a fresh instrument whose log has 1 'start'
+   note 1.3 episode Y (published drift, tracked): 21.35 s simulated, 1 drift check(s), 4.6 s computing
+   ok   1.3 93 invalid actions (31 kinds, before move 0, at move 12 where a drift check is due (True), before Finish): 93 raised InvalidAction, 93 left elapsed, calls, settle, RNG state, log, checks and the tracker's last position unchanged; X's observations, rewards and record equal Y's: True
+   ok   1.2 97 observations: keys within the whitelist, values plain, arrays read-only, strings column/step/pass/up/down only
+   ok   1.4 reset time + sum of dt = last obs time = world elapsed within 1e-9 s, time - settle = free-jump time exactly, record time = obs time, Finish dt 0 (A and Y); the move holding Y's drift check lists it and took 2.102 s
+   ok   1.5 rate: r dt = error drop for every move (worst 1.1e-16), sum r dt = E_0 - E_T (0.0e+00); delta, price 0.01 meV/s: sum r = E_0 - E_final - price x time (7.1e-15); E_0 63.260349 = score_energy(zeros) (0.0e+00); first column's reward 0.0; Finish straight after reset scores 63.260349 meV
+   ok   1.6 running error = score_energy of InterpolatedColumns on the same columns after 5 (1.4e-14 meV), 20 (7.1e-15 meV), 30 (6.0e-14 meV) columns; e_final = record energy = last running error (6.0e-14)
+   ok   1.7 RNG state, calls and elapsed unchanged across 5 running-error computations (True), all equal to the reward's (True); rate and delta episodes give identical observations (True) and records (True)
+   ok   1.8 with the reference's energy, frequency shift and molecule mask rolled by 50 pixels the observations are identical (True) and 29 of 32 rewards differ
+   ok   1.9 max_time_s = reset time + 3 s: truncated after move 9 of 30, which crossed it (6.242 -> 6.600 s); the record has run_one's 17 keys
+   ok   1.10 the same seed and actions give identical observations, rewards and record (True); seed 8 gives a different first column (True, max difference 0.158 Hz); two resets without a seed drew different seeds, which the records keep (True: [1706440632, 294423504])
+   ok   1.5b delta, price 0.01 meV/s, FittedColumns 4 A with its own estimate: end correction -2.4909 meV (= the Finish step's reward: True); sum r = E_0 - E_final - price x (sum of the moves' dt) within 2.1e-14 (with the reset's 3.47 s charged too it would miss by 0.0347); the record equals the rate-mode record (True)
+   ok   1.11 25 of 25 guards hold
+   ok   1.12 one 11-pixel pass: reward 0.0 in rate mode, 0.499 s and 200 calls accounted, n_positions 41 = 30 columns + 11
+   ok   1.13 none of 104376 floats in Y's observations and reset info equals the true Q 10000, the true stage time constant 0.015 s or a non-zero true drift component
+   note 1.13 the true x drift component is 0.0, which many observed values equal (heights, a zero drift estimate), so zero is not tested
+   ok   1.14 '60x drift, uncorrected', three columns, a step column and a pass on the frame's top edge: the simulator refused 200 commands and the instrument ended 5 of 5 moves believing itself off the asked position by the true drift; none of its 16 believed positions, heights or offsets is among the 3382 floats observed, and the 'last' keys are the specification's without the reached ones
+   ok   1.15 a pass given a numpy array, the array rewritten after the step: the records are identical (True); the logged pass holds tuples of floats (True) equal to the unchanged episode's (True)
+   ok   1.16 the record comparators catch 11 of 11 planted differences
+   note 1.cost episode A: reset 1.69 s, moves 55 ms each, reward 2.4 ms per column, estimate 0.01 s, scoring 0.07 s; first column reward 0.0, one column removes nothing
+
+2. R1: FittedColumns {'pitch': 2.0, 'duration': 0.25, 'top_share': 0.5} in 'simulator default', seed 1
+   ok   2.R1 FittedColumns {'pitch': 2.0, 'duration': 0.25, 'top_share': 0.5}, simulator default, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; environment first; 43.13 s simulated; computing environment 11.2 s, run_one 9.8 s
+   note 2.R1 E_0 63.2603, running error at the end 7.6889, final 8.9264 meV; 116 moves, 0 drift checks; reward sum 165.96 (rate), 64 ms per move, 3.2 ms per reward, estimate 0.1 s
+   ok   3.1 R1: every field of the cached record af7e4f6fb045c4b1 (made on this Mac) equals the environment's: 0 differ
+   note 3.1 fields only the environment's record has (newer code than the cached run): ['/info', '/energy/offset_mev', '/energy/rms_contrast_mev', '/energy/substrate_part_mev']
+
+2. R2: StepAndWait {'pitch': 2.0, 'read_s': 0.01, 'wait_s': 0.05, 'top_share': 0.5} in 'simulator default', seed 1
+   ok   2.R2 StepAndWait {'pitch': 2.0, 'read_s': 0.01, 'wait_s': 0.05, 'top_share': 0.5}, simulator default, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; run_one first; 231.34 s simulated; computing environment 20.8 s, run_one 22.0 s
+   note 2.R2 E_0 63.2603, running error at the end 6.9862, final 7.9981 meV; 116 moves, 0 drift checks; reward sum 28.65 (rate), 162 ms per move, 3.0 ms per reward, estimate 0.1 s
+   ok   3.2 R2: every field of the cached record 379700d2b9a0fdac (made on this Mac) equals the environment's: 0 differ
+   note 3.2 fields only the environment's record has (newer code than the cached run): ['/info', '/energy/offset_mev', '/energy/rms_contrast_mev', '/energy/substrate_part_mev']
+
+2. R3: ModelledColumns {'pitch': 1.0, 'duration': 0.25, 'top_share': 0.25} in 'simulator default', seed 1
+   ok   2.R3 ModelledColumns {'pitch': 1.0, 'duration': 0.25, 'top_share': 0.25}, simulator default, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; environment first; 163.02 s simulated; computing environment 32.1 s, run_one 31.1 s
+   note 2.R3 E_0 63.2603, running error at the end 7.4905, final 2.1052 meV; 436 moves, 0 drift checks; reward sum 169.22 (rate), 56 ms per move, 5.0 ms per reward, estimate 2.4 s
+   ok   3.3 R3: every field of the cached record e3a7b38eb397a172 (made on this Mac) equals the environment's: 0 differ; cached columns equal the environment's bit for bit (True); energy 2.1052 meV
+   ok   3.6 R3's episode saved to a temporary folder: benchmark.load_records finds it under its run key (1 record, 0 fields differ) and benchmark.rescore returns it unchanged apart from rescore_compute_s (0 differ)
+
+2. R4: FittedColumns {'pitch': 2.0, 'duration': 0.25, 'top_share': 0.5} in 'published drift', seed 1
+   ok   2.R4 FittedColumns {'pitch': 2.0, 'duration': 0.25, 'top_share': 0.5}, published drift, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; run_one first; 54.00 s simulated; computing environment 11.4 s, run_one 13.2 s
+   note 2.R4 E_0 63.2603, running error at the end 6.2590, final 7.0935 meV; 116 moves, 3 drift checks; reward sum 147.36 (rate), 71 ms per move, 3.2 ms per reward, estimate 0.1 s
+
+2. R5: StepAndWait {'pitch': 4.0, 'read_s': 0.01, 'wait_s': 0.05, 'top_share': 0.0} in 'published drift', seed 1
+   ok   2.R5 StepAndWait {'pitch': 4.0, 'read_s': 0.01, 'wait_s': 0.05, 'top_share': 0.0}, published drift, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; environment first; 96.41 s simulated; computing environment 10.7 s, run_one 10.3 s
+   note 2.R5 E_0 63.2603, running error at the end 7.7417, final 10.7917 meV; 41 moves, 4 drift checks; reward sum 26.03 (rate), 157 ms per move, 1.9 ms per reward, estimate 0.1 s
+
+2. R6: ModelledColumns {'pitch': 1.0, 'duration': 0.25, 'top_share': 0.25} in 'published drift', seed 1
+   ok   2.R6 ModelledColumns {'pitch': 1.0, 'duration': 0.25, 'top_share': 0.25}, published drift, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; run_one first; 177.79 s simulated; computing environment 35.9 s, run_one 33.8 s
+   note 2.R6 E_0 63.2603, running error at the end 5.6368, final 1.9336 meV; 436 moves, 5 drift checks; reward sum 158.75 (rate), 65 ms per move, 5.3 ms per reward, estimate 2.3 s
+   ok   3.4a R6 scoring half: the cached columns (made on Linux) scored by parts_from_columns and score with the cached acquisition fields equal the cached record, whose scores benchmark.rescore recomputed on this Mac: 0 fields differ
+   ok   3.4b R6 acquisition half: xs, ys, measured_xy and sensor equal exactly (True), n_calls and n_positions equal (True); every column value within 3.4e-11 of its own error bar (limit 1e-6)
+   ok   3.4c R6 end to end against the cache: every float within 1e-07 relative (largest 9.9e-09), NaN only against NaN, integers, strings and list lengths exact; no per-column miss lists in this cached record: 0 differ
+   note 3.4c fields absent from the cached record: ['/drift/column_lateral_miss_a', '/drift/column_vertical_miss_a']
+
+2. R7: FittedColumns {'pitch': 2.0, 'duration': 0.25, 'top_share': 0.5} in 'twin pyramid tail', seed 1
+   ok   2.R7 FittedColumns {'pitch': 2.0, 'duration': 0.25, 'top_share': 0.5}, twin pyramid tail, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; environment first; 43.11 s simulated; computing environment 11.8 s, run_one 10.0 s
+   note 2.R7 E_0 78.1579, running error at the end 7.9752, final 7.9813 meV; 116 moves, 0 drift checks; reward sum 209.01 (rate), 63 ms per move, 3.8 ms per reward, estimate 0.1 s
+
+2. R8: StepAndWait {'pitch': 4.0, 'read_s': 0.01, 'wait_s': 0.05, 'top_share': 0.0} in 'twin pyramid tail', seed 1
+   ok   2.R8 StepAndWait {'pitch': 4.0, 'read_s': 0.01, 'wait_s': 0.05, 'top_share': 0.0}, twin pyramid tail, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; run_one first; 84.00 s simulated; computing environment 8.1 s, run_one 10.2 s
+   note 2.R8 E_0 78.1579, running error at the end 10.4657, final 11.5034 meV; 41 moves, 0 drift checks; reward sum 34.46 (rate), 152 ms per move, 2.6 ms per reward, estimate 0.1 s
+
+2. R9: ModelledColumns {'pitch': 1.0, 'duration': 0.25, 'top_share': 0.25} in 'twin pyramid tail', seed 1
+   ok   2.R9 ModelledColumns {'pitch': 1.0, 'duration': 0.25, 'top_share': 0.25}, twin pyramid tail, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; environment first; 162.93 s simulated; computing environment 33.4 s, run_one 29.5 s
+   note 2.R9 E_0 78.1579, running error at the end 6.5816, final 1.9307 meV; 436 moves, 0 drift checks; reward sum 212.33 (rate), 57 ms per move, 5.7 ms per reward, estimate 2.3 s
+   ok   3.5a R9 scoring half: the cached columns (made on Linux) scored by parts_from_columns and score with the cached acquisition fields equal the cached record, whose scores benchmark.rescore recomputed on this Mac: 0 fields differ
+   ok   3.5b R9 acquisition half: xs, ys, measured_xy and sensor equal exactly (True), n_calls and n_positions equal (True); every column value within 4.7e-11 of its own error bar (limit 1e-6)
+   ok   3.5c R9 end to end against the cache: every float within 1e-07 relative (largest 2.9e-10), NaN only against NaN, integers, strings and list lengths exact; no per-column miss lists in this cached record: 0 differ
+
+2. R10: FittedColumns {'pitch': 2.0, 'duration': 0.25, 'top_share': 0.0} in '60x drift, uncorrected', seed 1
+   ok   2.R10 FittedColumns {'pitch': 2.0, 'duration': 0.25, 'top_share': 0.0}, 60x drift, uncorrected, seed 1: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; run_one first; 46.13 s simulated; computing environment 9.9 s, run_one 11.2 s
+   note 2.R10 E_0 63.2603, running error at the end 11.4195, final 12.4455 meV; 116 moves, 0 drift checks; reward sum 143.89 (rate), 67 ms per move, 3.1 ms per reward, estimate 0.1 s
+
+2. R11: FittedColumns {'pitch': 1.0, 'duration': 0.25, 'top_share': 0.5} in '60x drift', seed 2
+   ok   2.R11 FittedColumns {'pitch': 1.0, 'duration': 0.25, 'top_share': 0.5}, 60x drift, seed 2: environment against a fresh run_one: 0 record fields differ, 9 of 9 column arrays equal; environment first; 160.90 s simulated; computing environment 33.5 s, run_one 31.0 s
+   note 2.R11 E_0 63.2603, running error at the end 4.2043, final 4.9183 meV; 416 moves, 5 drift checks; reward sum 168.99 (rate), 65 ms per move, 5.2 ms per reward, estimate 0.1 s
+   ok   3.7a R11 scoring half: the cached columns scored here by parts_from_columns and score with the cached acquisition fields equal the cached record, scored on Linux, within 1e-12 relative (0 outside; 11 floats differ at all, largest 4.3e-13)
+   ok   3.7b R11 acquisition half: xs, ys, measured_xy and sensor equal exactly (True), n_calls and n_positions equal (True); every column value within 7.2e-10 of its own error bar (limit 1e-6)
+   ok   3.7c R11 end to end against the cache: every float within 1e-07 relative (largest 1.5e-11), NaN only against NaN, integers, strings and list lengths exact; 832 per-column miss entries within 1e-4: 0 differ
+
+4.1 A reference for a generated volume
+   ok   4.1 build_reference(data/twins/twin_sphere.h5, <tmp>/twin_sphere_ref.npz) in 2 s, peak memory 0.96 GB; against the benchmark's own data/derived/twin_refs/twin_sphere.npz its meta and every array taken from the data (frequency shift, energy, substrate curves, masks, pixel noise) are bit-identical (True)
+   note 4.1 the conversion matrices are not bit-reproducible between the two builds: largest absolute difference from the saved twin reference to_energy 2.4e-13, to_force 4.5e-11, to_shift 4.8e-13, to_energy_full 2.6e-13, to_force_full 4.7e-11, substrate_energy 2.3e-13, substrate_force 5.6e-11, z_substrate 1.1e-16 (the same with 1, 2 or 4 math threads; the saved file was built on this Mac on 16 Dec at 15:56, before the .venv's numpy and scipy were installed anew at 18:09, the probable cause)
+
+4.2-4.3 A training episode on a generated volume
+   ok   4.2 a 30-column training episode on World.generated(twin_sphere.h5, the benchmark's saved twin reference, read only) equals the same episode on the case 'twin sphere' in every record field but the case name (0 differ) and carries a truth block (True); 4 s computing
+   note 4.2 E_0 74.690 meV, final 18.534 meV against the reference, 18.581 meV against the truth; 13.91 s simulated
+   ok   4.3 the same episode on World.generated with the reference built in 4.1: identical acquisition (True); every score within 1e-9 relative of 4.2's (0 outside; 10 fields differ at all, largest relative difference 1.1e-14, from the conversion matrices of 4.1's note)
+
+5. Memory and files
+   ok   5.1 every child's peak memory is at most 2.0 GB (largest 1.76 GB)
+   ok   5.2 1681 files unchanged in name, size and modification time: data/derived/reference.npz, twin_refs/*, the 1668 files of data/derived/benchmark and data/twins/*
+   note 5.3 part1 54 s / 1.38 GB, R1 22 s / 1.46 GB, R2 43 s / 1.46 GB, R3 67 s / 1.60 GB, R4 25 s / 1.47 GB, R5 21 s / 1.46 GB, R6 72 s / 1.61 GB, R7 22 s / 1.65 GB, R8 19 s / 1.64 GB, R9 66 s / 1.76 GB, R10 22 s / 1.47 GB, R11 65 s / 1.54 GB, ref41 3 s / 0.96 GB, gen42 15 s / 1.72 GB; total 515 s; parent peak memory 0.03 GB
+
+Reproduction table: environment | fresh run_one | cached record
+   note R1 FittedColumns simulator default seed 1: 43.13 s, 19360 calls, 0.16744 Hz, 8.9264 meV, cov 97.0%/- | 43.13 s, 19360 calls, 0.16744 Hz, 8.9264 meV, cov 97.0%/- | 43.13 s, 19360 calls, 0.16744 Hz, 8.9264 meV, cov 97.0%/-; env vs fresh: 0 fields differ; env vs cache: largest relative difference 0.0e+00
+   note R2 StepAndWait simulator default seed 1: 231.34 s, 12922 calls, 0.16946 Hz, 7.9981 meV, cov 98.1%/- | 231.34 s, 12922 calls, 0.16946 Hz, 7.9981 meV, cov 98.1%/- | 231.34 s, 12922 calls, 0.16946 Hz, 7.9981 meV, cov 98.1%/-; env vs fresh: 0 fields differ; env vs cache: largest relative difference 0.0e+00
+   note R3 ModelledColumns simulator default seed 1: 163.02 s, 63870 calls, 0.06082 Hz, 2.1052 meV, cov 97.8%/100.0% | 163.02 s, 63870 calls, 0.06082 Hz, 2.1052 meV, cov 97.8%/100.0% | 163.02 s, 63870 calls, 0.06082 Hz, 2.1052 meV, cov 97.8%/100.0%; env vs fresh: 0 fields differ; env vs cache: largest relative difference 0.0e+00
+   note R4 FittedColumns published drift seed 1: 54.00 s, 24227 calls, 0.16626 Hz, 7.0935 meV, cov 94.3%/- | 54.00 s, 24227 calls, 0.16626 Hz, 7.0935 meV, cov 94.3%/- | -; env vs fresh: 0 fields differ; env vs cache: largest relative difference -
+   note R5 StepAndWait published drift seed 1: 96.41 s, 12360 calls, 0.54261 Hz, 10.7917 meV, cov 88.1%/- | 96.41 s, 12360 calls, 0.54261 Hz, 10.7917 meV, cov 88.1%/- | -; env vs fresh: 0 fields differ; env vs cache: largest relative difference -
+   note R6 ModelledColumns published drift seed 1: 177.79 s, 70439 calls, 0.05661 Hz, 1.9336 meV, cov 94.7%/100.0% | 177.79 s, 70439 calls, 0.05661 Hz, 1.9336 meV, cov 94.7%/100.0% | 177.79 s, 70439 calls, 0.05661 Hz, 1.9336 meV, cov 94.7%/100.0%; env vs fresh: 0 fields differ; env vs cache: largest relative difference 9.9e-09
+   note R7 FittedColumns twin pyramid tail seed 1: 43.11 s, 19302 calls, 0.20672 Hz, 7.9813 meV, cov 98.1%/- | 43.11 s, 19302 calls, 0.20672 Hz, 7.9813 meV, cov 98.1%/- | -; env vs fresh: 0 fields differ; env vs cache: largest relative difference -
+   note R8 StepAndWait twin pyramid tail seed 1: 84.00 s, 6772 calls, 0.62909 Hz, 11.5034 meV, cov 97.2%/- | 84.00 s, 6772 calls, 0.62909 Hz, 11.5034 meV, cov 97.2%/- | -; env vs fresh: 0 fields differ; env vs cache: largest relative difference -
+   note R9 ModelledColumns twin pyramid tail seed 1: 162.93 s, 63870 calls, 0.03857 Hz, 1.9307 meV, cov 99.0%/100.0% | 162.93 s, 63870 calls, 0.03857 Hz, 1.9307 meV, cov 99.0%/100.0% | 162.93 s, 63870 calls, 0.03857 Hz, 1.9307 meV, cov 99.0%/100.0%; env vs fresh: 0 fields differ; env vs cache: largest relative difference 2.9e-10
+   note R10 FittedColumns 60x drift, uncorrected seed 1: 46.13 s, 20541 calls, 0.22925 Hz, 12.4455 meV, cov 92.7%/- | 46.13 s, 20541 calls, 0.22925 Hz, 12.4455 meV, cov 92.7%/- | -; env vs fresh: 0 fields differ; env vs cache: largest relative difference -
+   note R11 FittedColumns 60x drift seed 2: 160.90 s, 67631 calls, 0.07900 Hz, 4.9183 meV, cov 95.8%/- | 160.90 s, 67631 calls, 0.07900 Hz, 4.9183 meV, cov 95.8%/- | 160.90 s, 67631 calls, 0.07900 Hz, 4.9183 meV, cov 95.8%/-; env vs fresh: 0 fields differ; env vs cache: largest relative difference 1.5e-11
+
+RESULT: all checks passed (46 checks)
+      514.86 real       509.36 user         3.34 sys
+          1759068160  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1613577  page reclaims
+                 848  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                4908  voluntary context switches
+               37842  involuntary context switches
+          1043430582  instructions retired
+           349165907  cycles elapsed
+            18694624  peak memory footprint

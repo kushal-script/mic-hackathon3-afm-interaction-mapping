@@ -12,7 +12,7 @@ Notes (not checks): the default template (free weights) and a mismatched templat
 twins; the twins' current with the real file's noise and a background ramp added; the template-free estimate; the
 frequency-shift footprint of the twins, which calibrates what the real footprint cross-check can show.
 
-Usage: python -I ps35/check_locate_molecule.py   (about 3 minutes, under 250 MB)
+Usage: python -I ps35/check_locate_molecule.py   (measured: 136 s, 163 MB peak)
 """
 import json
 import sys
@@ -119,6 +119,9 @@ note(f"real placement: x {r['x']:.2f} +- {g['template']['x'] / 2:.2f} (template)
      f"y {r['y']:.2f} +- {g['template']['y'] / 2:.2f} +- {g['planes']['y'] / 2:.2f} A, angle {r['angle_deg']:.2f} +- {g['template']['angle_deg'] / 2:.2f} "
      f"+- {g['planes']['angle_deg'] / 2:.2f} deg (half-ranges) ({time.time() - t0:.0f} s)")
 note("arms at z = 0 (deviation from angle + 90 k, radius): " + ", ".join(f"{d_:+.2f} deg / {rad:.2f} A" for d_, rad in r["arms"]))
+bg = lm.read_current(lm.REAL_DATA_PATH, (0.0,))["current"][:, :, 0] * 1e3
+corners = [bg[s].mean() for s in (np.s_[:15, :15], np.s_[:15, -15:], np.s_[-15:, :15], np.s_[-15:, -15:])]
+note(f"real gold background at z = 0 (15 x 15 corner squares): {min(corners):.3f} to {max(corners):.3f} pA, against the 2 pA ramp of the twin stress test above")
 rows = lm.per_plane(lm.REAL_DATA_PATH)
 note("plane by plane, template fit (template-free in brackets): " + "; ".join(
     f"z {w['z']:.1f}: ({w['x']:.2f}, {w['y']:.2f}) {w['angle_deg']:.1f} [({w['sym_x']:.2f}, {w['sym_y']:.2f}) {w['sym_angle_deg']:.1f}]" for w in rows))
@@ -141,6 +144,8 @@ for label, img in imgs.items():
     note(f"frequency-shift footprint, {label}: centre ({s['x']:.3f}, {s['y']:.3f}), {np.hypot(s['x'] - r['x'], s['y'] - r['y']):.2f} A from the current's; "
          f"mirror axis {s['angle_deg']:.2f} deg ({lm._dangle(s['angle_deg'], r['angle_deg']):+.2f} from the current's arm, "
          f"{lm._dangle(s['angle_deg'] - 45.0, r['angle_deg']):+.2f} if it is the diagonal); C4 misfit {s['c4_misfit']:.3f}")
+arms = lm.arm_positions(imgs[next(iter(imgs))], x, y, (r["x"], r["y"]), r["angle_deg"], annulus=(5.0, 8.5))
+note("arms of df_raw at 0 A about the current's placement (deviation from angle + 90 k, radius): " + ", ".join(f"{d_:+.2f} deg / {rad:.2f} A" for d_, rad in arms))
 X, Y = np.meshgrid(x, y)
 note(f"reference.npz molecule_mask (energy at 0 A below -20 meV, {mask.mean():.0%} of the frame): centroid ({X[mask].mean():.3f}, {Y[mask].mean():.3f})")
 note(f"existing estimates: the audit's maximum-current pixel at z = 0 (plan section 3) (9.9, 10.0), {np.hypot(9.9 - r['x'], 10.0 - r['y']):.2f} A from this "

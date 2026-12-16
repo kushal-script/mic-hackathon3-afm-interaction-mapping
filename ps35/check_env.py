@@ -1,6 +1,6 @@
 """Checks of the environment (env.py, piece 10).
 
-Usage: python -I ps35/check_env.py            (about 10 minutes; one child process at a time)
+Usage: python -I ps35/check_env.py            (about 9 minutes; one child process at a time)
        python -I ps35/check_env.py --quick    (parts 1 and 5 with R1, R4, R7 and R8: about 3 minutes)
 
 The parent holds no volume: every job runs in a child process of its own (2 math threads), which
@@ -8,16 +8,23 @@ reports its lines, its time and its peak memory. Fresh benchmark runs write to t
 the project's data are read only, and part 5 checks that they did not change.
 
 1. The rules (real volume, seed 7, a fixed list of 30 columns): the interface; the observation is
-   plain data with nothing of the world in it; invalid actions are refused before anything is
-   charged; time is accounted to 1e-9 s; the reward's identities; the reward is the benchmark's
+   plain data with nothing of the world in it (keys against the specification's own list, written
+   out here); invalid actions are refused before anything is charged; time is accounted to 1e-9 s;
+   the reward's identities, also with a non-zero end correction; the reward is the benchmark's
    own score; scoring leaves the world alone; a decoy reference changes the rewards and nothing
-   else; the budget; determinism; the guards; a pass; no world value in the observation.
-2. The done-when: ten benchmark runs (three policies in three worlds, plus untracked 60x drift),
-   each run once by a fresh benchmark.run_one and once move by move through the environment, in
-   the same process; the records must agree in every field and the saved columns bit for bit.
+   else; the budget; determinism and drawn seeds; the guards; a pass; no world value in the
+   observation; the true drift does not leak through positions pulled back at the edge of the
+   stored volume; accepted actions are frozen; the comparators themselves.
+2. The done-when: eleven benchmark runs (three policies in three worlds, untracked 60x drift, and
+   tracked 60x drift at seed 2), each run once by a fresh benchmark.run_one and once move by move
+   through the environment, in the same process; the records must agree in every field and the
+   saved columns bit for bit.
 3. The published numbers: the cached runs made on this Mac (R1-R3) equal the environment's in
-   every field they have; the runs made on the Linux machine (R6, R9) are compared half by
-   half; an episode saved by the environment is found and rescored by the benchmark's own code.
+   every field they have; the runs made on the Linux machine (R6, R9, R11) are compared half
+   by half (scoring half exactly where benchmark.rescore recomputed the scores on this Mac, as for
+   R6 and R9, else within 1e-12; acquisition half; end to end within 1e-7), R11's per-column miss
+   lists entry by entry; an episode saved by the environment is found and rescored by the
+   benchmark's own code.
 4. Generated volumes: a reference built by build_reference equals the benchmark's own in every
    array taken from the data (its conversion matrices differ in the last bits from the saved one);
    a training episode on World.generated equals the same episode on the benchmark's twin case
@@ -44,20 +51,35 @@ TWINS_DIR = PROJECT / "data" / "twins"
 MAX_RSS = 2.0e9
 SKIP = ("compute_s", "rescore_compute_s")
 
-RUNS = {   # name: (case, spec); odd rows run the environment first
-    "R1": ("simulator default", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.5))),
-    "R2": ("simulator default", ("StepAndWait", dict(pitch=2.0, read_s=0.01, wait_s=0.05, top_share=0.5))),
-    "R3": ("simulator default", ("ModelledColumns", dict(pitch=1.0, duration=0.25, top_share=0.25))),
-    "R4": ("published drift", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.5))),
-    "R5": ("published drift", ("StepAndWait", dict(pitch=4.0, read_s=0.01, wait_s=0.05, top_share=0.0))),
-    "R6": ("published drift", ("ModelledColumns", dict(pitch=1.0, duration=0.25, top_share=0.25))),
-    "R7": ("twin pyramid tail", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.5))),
-    "R8": ("twin pyramid tail", ("StepAndWait", dict(pitch=4.0, read_s=0.01, wait_s=0.05, top_share=0.0))),
-    "R9": ("twin pyramid tail", ("ModelledColumns", dict(pitch=1.0, duration=0.25, top_share=0.25))),
-    "R10": ("60x drift, uncorrected", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.0))),
+RUNS = {   # name: (case, spec, seed); odd rows run the environment first
+    "R1": ("simulator default", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.5)), 1),
+    "R2": ("simulator default", ("StepAndWait", dict(pitch=2.0, read_s=0.01, wait_s=0.05, top_share=0.5)), 1),
+    "R3": ("simulator default", ("ModelledColumns", dict(pitch=1.0, duration=0.25, top_share=0.25)), 1),
+    "R4": ("published drift", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.5)), 1),
+    "R5": ("published drift", ("StepAndWait", dict(pitch=4.0, read_s=0.01, wait_s=0.05, top_share=0.0)), 1),
+    "R6": ("published drift", ("ModelledColumns", dict(pitch=1.0, duration=0.25, top_share=0.25)), 1),
+    "R7": ("twin pyramid tail", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.5)), 1),
+    "R8": ("twin pyramid tail", ("StepAndWait", dict(pitch=4.0, read_s=0.01, wait_s=0.05, top_share=0.0)), 1),
+    "R9": ("twin pyramid tail", ("ModelledColumns", dict(pitch=1.0, duration=0.25, top_share=0.25)), 1),
+    "R10": ("60x drift, uncorrected", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.0)), 1),
+    # tracked 60x drift at seed 2: corrections active, 1,128 range back-offs, and a cached record (c93eda821cf95464, made on
+    # Linux) that carries the per-column miss lists, which R6's and R9's cached records lack
+    "R11": ("60x drift", ("FittedColumns", dict(pitch=1.0, duration=0.25, top_share=0.5)), 2),
 }
-MAC_CACHED = ("R1", "R2", "R3")     # cached runs made on this Mac: compared exactly
-LINUX_CACHED = ("R6", "R9")         # cached runs made on the Linux machine: compared half by half
+MAC_CACHED = ("R1", "R2", "R3")                       # cached runs made on this Mac: compared exactly
+LINUX_CACHED = {"R6": "3.4", "R9": "3.5", "R11": "3.7"}   # cached runs made on the Linux machine: compared half by half
+LINUX_REL = 1e-7   # measured gaps to Linux-made records: 1.5e-11 to 1.9e-8 relative (reviews of 17 Dec)
+
+# the observation's keys as section 6 of the specification lists them, written out here rather than taken from env.py, minus the
+# positions and heights the instrument reached (left out since ENV_VERSION 2: at the edge of the stored volume they carried the
+# true drift; check 1.14)
+SPEC_OBS_KEYS = {"time_s", "settle_s", "free_jump_time_s", "n_calls", "n_moves", "n_columns", "budget_left_s", "calibration",
+                 "drift_velocity", "drift_velocity_se", "xy", "df", "std", "kind", "last"}
+SPEC_LAST_KEYS = {"common": {"kind", "x", "y", "t_start", "t_end", "dt_s", "n_calls", "drift_checks"},
+                  "column": {"direction", "z_hi", "current_na"},
+                  "step": {"descend", "heights", "shift_hz", "std_hz", "current_na"},
+                  "pass": {"z", "points", "shift_hz", "std_hz", "current_na", "current_se_na"}}
+REACHED_KEYS = {"reached_x", "reached_y", "z_min", "z_samples", "z_held"}   # and a pass's "heights"
 JOBS = ["part1"] + list(RUNS) + ["ref41", "gen42"]
 QUICK_JOBS = ["part1", "R1", "R4", "R7", "R8"]
 
@@ -113,11 +135,13 @@ def extra_fields(mine, theirs, path=""):
     return out
 
 
-def close_differences(a, b, path="", rel=1e-6, miss_tol=1e-4):
-    """For records made on another machine: floats within `rel` relative (plus 1e-12 absolute), integers, strings and list
-    lengths exact, the rounded per-column miss lists within `miss_tol`. Only the fields `b` (the cache) has.
+def close_differences(a, b, path="", rel=LINUX_REL, miss_tol=1e-4, counts=None):
+    """For records made on another machine: floats within `rel` relative (plus 1e-12 absolute), NaN only against NaN,
+    integers, strings and list lengths exact, the rounded per-column miss lists within `miss_tol`. Only the fields `b` (the
+    cache) has. counts (a dict, optional) gets "miss": the number of miss-list entries compared.
     Returns (differences, largest relative float difference)."""
     out, worst = [], 0.0
+    counts = {} if counts is None else counts
     if isinstance(a, dict) and isinstance(b, dict):
         for k in b:
             if path == "" and k in SKIP:
@@ -125,7 +149,7 @@ def close_differences(a, b, path="", rel=1e-6, miss_tol=1e-4):
             if k not in a:
                 out.append((f"{path}/{k}", "<missing>", "present"))
                 continue
-            o, w = close_differences(a[k], b[k], f"{path}/{k}", rel, miss_tol)
+            o, w = close_differences(a[k], b[k], f"{path}/{k}", rel, miss_tol, counts)
             out, worst = out + o, max(worst, w)
     elif isinstance(a, list) and isinstance(b, list):
         if len(a) != len(b):
@@ -133,13 +157,17 @@ def close_differences(a, b, path="", rel=1e-6, miss_tol=1e-4):
         tolerance = miss_tol if path.endswith("_miss_a") else None
         for i, (u, v) in enumerate(zip(a, b)):
             if tolerance is not None:
-                if abs(u - v) > tolerance:
+                counts["miss"] = counts.get("miss", 0) + 1
+                if not (isinstance(u, float) and isinstance(v, float)) or math.isnan(u) or math.isnan(v) or abs(u - v) > tolerance:
                     out.append((f"{path}[{i}]", u, v))
                 continue
-            o, w = close_differences(u, v, f"{path}[{i}]", rel, miss_tol)
+            o, w = close_differences(u, v, f"{path}[{i}]", rel, miss_tol, counts)
             out, worst = out + o, max(worst, w)
     elif isinstance(a, float) and isinstance(b, float):
-        if not (a == b or (math.isnan(a) and math.isnan(b))):
+        if math.isnan(a) or math.isnan(b):
+            if not (math.isnan(a) and math.isnan(b)):   # NaN against a number is a difference (a NaN scale would hide it)
+                out.append((path, a, b))
+        elif a != b:
             scale = max(abs(a), abs(b))
             worst = max(worst, abs(a - b) / scale if scale > 0 else 0.0)
             if abs(a - b) > rel * scale + 1e-12:
@@ -307,14 +335,14 @@ def part1():
     def obs_problems(observations):
         problems = []
         for m, obs in enumerate(observations):
-            if not set(obs) <= set(E.OBS_KEYS) or set(obs) != set(E.OBS_KEYS):
-                problems.append(f"obs {m}: keys {sorted(set(obs) ^ set(E.OBS_KEYS))}")
+            if set(obs) != SPEC_OBS_KEYS:
+                problems.append(f"obs {m}: keys {sorted(set(obs) ^ SPEC_OBS_KEYS)}")
             if set(obs["calibration"]) != calibration_fields:
                 problems.append(f"obs {m}: calibration keys")
             last = obs["last"]
             if last is not None:
-                allowed = set(E.LAST_KEYS["common"]) | set(E.LAST_KEYS.get(last.get("kind"), ()))
-                if set(last) != allowed:
+                allowed = SPEC_LAST_KEYS["common"] | SPEC_LAST_KEYS.get(last.get("kind"), set())
+                if set(last) != allowed or REACHED_KEYS & set(last) or (last.get("kind") == "pass" and "heights" in last):
                     problems.append(f"obs {m}: last keys {sorted(set(last) ^ allowed)}")
                 for c in last.get("drift_checks", []):
                     if set(c) != check_fields:
@@ -335,6 +363,11 @@ def part1():
         Column(5.0, 5.0, duration=10.0), Column(5.0, 5.0, hold_s=-0.1), Column(5.0, 5.0, n_basis=24.5),
         StepColumn(5.0, 5.0, h6, r6, 0.05, "yes"), Pass(-1.0, ((5.0, 5.0),), 0.03), Column(True, 5.0), Column(5.0, float("inf")),
         StepColumn(5.0, 5.0, h6, r6, 2.0, False), Column(5.0, 5.0, duration=float("nan")),
+        # added 17 Dec (reviews): heights a move would not measure, too few heights, moves too costly, a number too big for a float
+        Column(5.0, 5.0, z_hi=5.0), StepColumn(5.0, 5.0, (0.0, 5.0, 10.0), (0.01,) * 3, 0.05, False),
+        StepColumn(5.0, 5.0, (3.0, 5.0, 7.0, 10.0), (0.01,) * 4, 0.05, False), StepColumn(5.0, 5.0, (0.0, 1.0, 2.0, 5.0), (0.01,) * 4, 0.05, False),
+        Pass(1.0, tuple((5.0 + 0.001 * k, 5.0) for k in range(100)), 1.0),
+        StepColumn(5.0, 5.0, tuple(float(h) for h in np.linspace(0.0, 10.0, 32)), (1.0,) * 32, 1.0, False), Column(10 ** 400, 5.0),
     ]
     drift_env = TipEnv("published drift")
     actions_y = fixed + [Finish()]
@@ -483,8 +516,32 @@ def part1():
     env.reset(seed + 1)
     first = env.step(fixed[0])[0]["df"][0]
     other_seed = not np.array_equal(first, run_a["obs"][1]["df"][0])
-    report("1.10", det and other_seed, f"the same seed and actions give identical observations, rewards and record ({det}); seed {seed + 1} gives "
-                                       f"a different first column ({other_seed}, max difference {np.max(np.abs(first - run_a['obs'][1]['df'][0])):.3f} Hz)")
+    drawn = []
+    for _ in range(2):   # reset() without a seed draws one, and the record keeps it
+        env.reset()
+        drawn.append((env._seed, env.step(Finish())[4]["record"]["seed"]))
+    fresh_seeds = drawn[0][0] != drawn[1][0] and all(a == b for a, b in drawn)
+    report("1.10", det and other_seed and fresh_seeds,
+           f"the same seed and actions give identical observations, rewards and record ({det}); seed {seed + 1} gives a different first "
+           f"column ({other_seed}, max difference {np.max(np.abs(first - run_a['obs'][1]['df'][0])):.3f} Hz); two resets without a seed drew "
+           f"different seeds, which the records keep ({fresh_seeds}: {[a for a, _ in drawn]})")
+
+    # 1.5b the delta identity with an end correction that is not zero: a baseline with its own estimate (FittedColumns, 4 A)
+    spec4 = ("FittedColumns", dict(pitch=4.0, duration=0.25, top_share=0.0))
+    ep_d = E.run_episode(delta_env, E.BaselineAgent(spec4), seed)
+    ep_r = E.run_episode(env, E.BaselineAgent(spec4), seed)
+    sd = ep_d.summary
+    moves_dt = sd["time_s"] - sd["reset_time_s"]
+    identity = abs(sum(ep_d.rewards) - (sd["e0_mev"] - sd["e_final_mev"] - 0.01 * moves_dt))
+    with_reset = abs(sum(ep_d.rewards) - (sd["e0_mev"] - sd["e_final_mev"] - 0.01 * sd["time_s"]))
+    correction = sd["finish_correction_mev"]
+    records_same = not differences(norm(ep_d.record), norm(ep_r.record))
+    report("1.5b", abs(correction) > 0.1 and identity <= 1e-9 and ep_d.rewards[-1] == correction and records_same
+           and abs(sd["e_running_end_mev"] - sd["e_final_mev"] - correction) <= 1e-12 and with_reset > 1e-3,
+           f"delta, price 0.01 meV/s, FittedColumns 4 A with its own estimate: end correction {correction:+.4f} meV (= the Finish step's reward: "
+           f"{ep_d.rewards[-1] == correction}); sum r = E_0 - E_final - price x (sum of the moves' dt) within {identity:.1e} (with the reset's "
+           f"{sd['reset_time_s']:.2f} s charged too it would miss by {with_reset:.4f}); the record equals the rate-mode record ({records_same})")
+    delta_env.close(release=False)
     env.close(release=False)
 
     # 1.11 guards
@@ -523,6 +580,42 @@ def part1():
            (ValueError,))
     raises("build_reference into twin_refs", lambda: build_reference(sphere, TWIN_REF_DIR / "env_test.npz"), (ValueError,))
     raises("build_reference over reference.npz", lambda: build_reference(sphere, REFERENCE_FILE), (ValueError,))
+    # added 17 Dec (reviews)
+    raises("save_episode into data/derived (outside the cache and twin_refs)", lambda: save_episode(episode_a, PROJECT / "data" / "derived" / "env_test"),
+           (ValueError,))
+    raises("build_reference into data/derived (outside twin_refs)", lambda: build_reference(sphere, PROJECT / "data" / "derived" / "env_test.npz"),
+           (ValueError,))
+    raises("build_reference on the real volume", lambda: build_reference(E.REAL_VOLUME, Path(tempfile.gettempdir()) / "env_never_written.npz"),
+           (ValueError,))
+    raises("training=True on the real volume relabelled 'generated'", lambda: TipEnv(dataclasses.replace(env.world, kind="generated"), training=True),
+           (ValueError,))
+    raises("World.generated with noise=False", lambda: World.generated(sphere, TWIN_REF_DIR / "twin_sphere.npz", noise=False), (ValueError,))
+    raises("World.generated with lateral_settle_s=0", lambda: World.generated(sphere, TWIN_REF_DIR / "twin_sphere.npz", lateral_settle_s=0.0),
+           (ValueError,))
+    raises("World.generated named as a benchmark case", lambda: World.generated(sphere, TWIN_REF_DIR / "twin_sphere.npz", name="simulator default"),
+           (ValueError,))
+    raises("World.generated with another volume's reference", lambda: World.generated(sphere, TWIN_REF_DIR / "twin_pyramid.npz"), (ValueError,))
+    env.close(release=False)
+    try:
+        env.reset(seed, start=(10.0, 10.0), estimator=est)
+        guards["a GridEstimator whose plan starts elsewhere, refused at reset before the instrument opens"] = False
+    except EstimatorMismatch:
+        guards["a GridEstimator whose plan starts elsewhere, refused at reset before the instrument opens"] = env._instrument is None
+    raises("a free agent labelled as a benchmark method", lambda: env.reset(seed, label=("fitted columns, weighted", {"pitch": 2.0})), (ValueError,))
+    raises("max_time_s below the reset's time", lambda: TipEnv("simulator default", max_time_s=2.0).reset(seed), (ValueError,))
+
+    class Claims(InterpolatedColumns):   # an estimate that claims every lattice pixel as measured
+        def estimate(self, data):
+            parts = super().estimate(data)
+            xx, yy = np.meshgrid(data.lattice.x, data.lattice.y)
+            return parts._replace(measured_xy=np.column_stack([xx.ravel(), yy.ravel()]))
+
+    def claim_episode():
+        env.reset(seed, estimator=Claims())
+        env.step(fixed[1])
+        env.step(Finish())
+
+    raises("an estimate claiming positions the episode did not measure", claim_episode, (EstimatorMismatch,))
     text = Path(inspect.getsourcefile(E)).read_text()
     found = [w for w in ("_world", "get_diagnostic_history", "get_settings(", "get_metadata(", "Reference.get(") if w in text]
     guards["env.py's text names no world-side attribute or method"] = not found
@@ -568,6 +661,106 @@ def part1():
     note("1.13", "the true x drift component is 0.0, which many observed values equal (heights, a zero drift estimate), so zero is not tested")
     drift_env.close(release=False)
 
+    # 1.14 no true drift through positions pulled back at the edge of the stored volume ('60x drift, uncorrected', seed 1): there the
+    # simulator refuses commands, the instrument pulls them back by the TRUE drifted coordinate its refusal message states, and so
+    # believes itself somewhere other than asked; that belief ("reached minus asked" = minus the true displacement) must not be observed
+    leak_env = TipEnv("60x drift, uncorrected")
+    y_top = leak_env.setup.bounds["y"][1]
+    leak_obs = [leak_env.reset(1)[0]]
+    b0 = leak_env._instrument.range_backoffs
+    believed, pulled = set(), 0
+    leak_moves = [Column(x, y_top, duration=1.0) for x in (10.0, 12.0, 14.0)] + [
+        StepColumn(9.0, y_top, (0.0, 0.5, 1.0, 2.0, 10.0), (0.01,) * 5, 0.05, False), Pass(0.0, tuple((5.0 + 0.4 * k, y_top) for k in range(5)), 0.03)]
+    for a in leak_moves:
+        leak_obs.append(leak_env.step(a)[0])
+        inst = leak_env._instrument   # world side, read here only to look for it in the observations
+        asked_y = a.points[-1][1] if isinstance(a, Pass) else a.y
+        if inst._y != asked_y:
+            pulled += 1
+            believed |= {float(inst._y), float(inst._y - asked_y), float(asked_y - inst._y)}
+        if isinstance(a, Pass) and inst._z_cmd != a.z:
+            believed |= {float(inst._z_cmd), float(inst._z_cmd - a.z)}
+    backoffs = leak_env._instrument.range_backoffs - b0
+    leak_hits, n_leak = [], [0]
+
+    def scan_believed(value, path):
+        if type(value) is float:
+            n_leak[0] += 1
+            if value in believed:
+                leak_hits.append(path)
+        elif isinstance(value, np.ndarray) and value.dtype.kind == "f":
+            n_leak[0] += value.size
+            if np.isin(value, list(believed)).any():
+                leak_hits.append(path)
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                scan_believed(v, f"{path}.{k}")
+        elif isinstance(value, (list, tuple)):
+            for i, v in enumerate(value):
+                scan_believed(v, f"{path}[{i}]")
+
+    for m, obs in enumerate(leak_obs):
+        scan_believed(obs, f"obs{m}")
+    leak_keys = obs_problems(leak_obs)
+    report("1.14", backoffs > 0 and pulled >= 3 and not leak_hits and not leak_keys,
+           f"'60x drift, uncorrected', three columns, a step column and a pass on the frame's top edge: the simulator refused {backoffs} "
+           f"commands and the instrument ended {pulled} of {len(leak_moves)} moves believing itself off the asked position by the true drift; "
+           f"none of its {len(believed)} believed positions, heights or offsets is among the {n_leak[0]} floats observed, and the 'last' keys "
+           f"are the specification's without the reached ones" + (f"; found at {leak_hits[:3]}" if leak_hits else "")
+           + (f"; {leak_keys[:2]}" if leak_keys else ""))
+    leak_env.close(release=False)
+
+    # 1.15 an accepted action is frozen: rewriting the agent's numpy array of pass points after the step changes nothing
+    def frozen_episode(mutate):
+        env.reset(seed)
+        for a in cols[:4]:
+            env.step(a)
+        points = np.array([(8.0 + 0.4 * k, 10.0) for k in range(5)])
+        env.step(Pass(1.0, points, 0.03))
+        stored = env._actions[-1]
+        if mutate:
+            points[:, 0] += 0.2
+        return env.step(Finish())[4]["record"], stored
+
+    rec_plain, stored_plain = frozen_episode(False)
+    rec_mut, stored_mut = frozen_episode(True)
+    frozen_same = not differences(norm(rec_plain), norm(rec_mut))
+    frozen_kind = isinstance(stored_mut.points, tuple) and all(type(p) is tuple and all(type(v) is float for v in p) for p in stored_mut.points)
+    report("1.15", frozen_same and frozen_kind and stored_mut == stored_plain,
+           f"a pass given a numpy array, the array rewritten after the step: the records are identical ({frozen_same}); the logged pass holds "
+           f"tuples of floats ({frozen_kind}) equal to the unchanged episode's ({stored_mut == stored_plain})")
+    env.close(release=False)
+
+    # 1.16 the comparators themselves
+    import copy as copy_
+    base = {"a": 1.0, "n": 3, "l": [1.0, 2.0], "d": {"x": 0.5}, "drift": {"column_lateral_miss_a": [0.1, 0.2]}}
+
+    def variant(change):
+        out = copy_.deepcopy(base)
+        change(out)
+        return out
+
+    nan_a = variant(lambda r: r.update(a=float("nan")))
+    miss_counts = {}
+    tests = {
+        "exact: NaN against a number": bool(differences(nan_a, base)),
+        "close: NaN against a number": bool(close_differences(nan_a, base)[0]),
+        "close: a number against NaN": bool(close_differences(base, nan_a)[0]),
+        "close: NaN against NaN is equal": not close_differences(nan_a, copy_.deepcopy(nan_a))[0],
+        "exact: one ulp": bool(differences(variant(lambda r: r.update(a=math.nextafter(1.0, 2.0))), base)),
+        "close: one ulp passes": not close_differences(variant(lambda r: r.update(a=math.nextafter(1.0, 2.0))), base)[0],
+        f"close: 2e-7 relative fails at {LINUX_REL:g}": bool(close_differences(variant(lambda r: r.update(a=1.0 + 2e-7)), base)[0]),
+        "exact and close: an integer turned float": bool(differences(variant(lambda r: r.update(n=3.0)), base))
+                                                     and bool(close_differences(variant(lambda r: r.update(n=3.0)), base)[0]),
+        "exact and close: a missing key": bool(differences(variant(lambda r: r.pop("d")), base)) and bool(close_differences(variant(lambda r: r.pop("d")), base)[0]),
+        "exact and close: a shortened list": bool(differences(variant(lambda r: r.update(l=[1.0])), base))
+                                             and bool(close_differences(variant(lambda r: r.update(l=[1.0])), base)[0]),
+        "close: a miss list entry off by 2e-4, both entries counted": bool(close_differences(
+            variant(lambda r: r["drift"]["column_lateral_miss_a"].__setitem__(1, 0.2002)), base, counts=miss_counts)[0]) and miss_counts.get("miss") == 2,
+    }
+    report("1.16", all(tests.values()), f"the record comparators catch {sum(tests.values())} of {len(tests)} planted differences"
+           + ("; failing: " + "; ".join(k for k, v in tests.items() if not v) if not all(tests.values()) else ""))
+
     # costs, for the report
     s = run_a["summary"]
     n_cols = s["n_columns"]
@@ -584,20 +777,20 @@ def part2(name):
     from env import World, parts_from_columns, replay, save_episode, score
     from strategies import Lattice
 
-    case, spec = RUNS[name]
+    case, spec, seed = RUNS[name]
     env_first = int(name[1:]) % 2 == 1
-    key = bm.run_key(case, spec, 1)
+    key = bm.run_key(case, spec, seed)
 
     def fresh():
         with tempfile.TemporaryDirectory() as tmp:
             t = time.time()
-            record = bm.run_one(case, spec, seed=1, cache_dir=tmp)
+            record = bm.run_one(case, spec, seed=seed, cache_dir=tmp)
             seconds = time.time() - t
             return record, dict(np.load(Path(tmp) / f"{key}.npz")), seconds
 
     def through_env():
         t = time.time()
-        episode = replay(case, spec, 1)
+        episode = replay(case, spec, seed)
         return episode, time.time() - t
 
     if env_first:
@@ -610,7 +803,7 @@ def part2(name):
     diffs = differences(mine, norm(record))
     equal = {k: arrays_equal(episode.columns[k], columns[k]) for k in columns}
     good = not diffs and len(equal) == 9 and all(equal.values()) and set(episode.columns) == set(columns)
-    report(f"2.{name}", good, f"{spec[0]} {spec[1]}, {case}: environment against a fresh run_one: {len(diffs)} record fields differ, "
+    report(f"2.{name}", good, f"{spec[0]} {spec[1]}, {case}, seed {seed}: environment against a fresh run_one: {len(diffs)} record fields differ, "
                              f"{sum(equal.values())} of {len(equal)} column arrays equal; "
                              f"{'environment' if env_first else 'run_one'} first; {episode.record['time_s']:.2f} s simulated; computing "
                              f"environment {t_env:.1f} s, run_one {t_fresh:.1f} s" + (f"; {diffs[:4]}" if diffs else ""))
@@ -619,7 +812,7 @@ def part2(name):
                       f"{s['n_moves']} moves, {s['n_drift_checks']} drift checks; reward sum {s['reward_sum']:.2f} (rate), "
                       f"{1e3 * s['compute_s']['moves_s'] / s['n_moves']:.0f} ms per move, {1e3 * s['reward_compute_s'] / max(s['n_columns'], 1):.1f} ms "
                       f"per reward, estimate {s['compute_s']['estimate_s']:.1f} s")
-    row = dict(run=name, case=case, policy=spec[0], settings=spec[1], env=_numbers(episode.record), fresh=_numbers(record),
+    row = dict(run=name, case=case, policy=spec[0], settings=spec[1], seed=seed, env=_numbers(episode.record), fresh=_numbers(record),
                env_vs_fresh_fields=len(diffs), env_vs_fresh_largest=largest_relative(mine, norm(record)), t_env=t_env, t_fresh=t_fresh,
                e0=s["e0_mev"], e_running_end=s["e_running_end_mev"], ms_per_move=1e3 * s["compute_s"]["moves_s"] / s["n_moves"],
                ms_per_reward=1e3 * s["reward_compute_s"] / max(s["n_columns"], 1))
@@ -651,14 +844,14 @@ def part2(name):
             with tempfile.TemporaryDirectory() as tmp:
                 save_episode(episode, tmp)
                 found = [r for r in bm.load_records(tmp) if bm.run_key(r["case"], (r["policy"], r["settings"]), r["seed"]) == key]
-                rescored = bm.rescore(case, spec, 1, cache_dir=tmp)
+                rescored = bm.rescore(case, spec, seed, cache_dir=tmp)
                 d_found = differences(norm(found[0]), mine) if len(found) == 1 else ["not found"]
                 d_rescored = differences(norm(rescored), mine) if rescored is not None else ["not rescored"]
             report("3.6", len(found) == 1 and not d_found and not d_rescored,
                    f"R3's episode saved to a temporary folder: benchmark.load_records finds it under its run key ({len(found)} record, "
                    f"{len(d_found)} fields differ) and benchmark.rescore returns it unchanged apart from rescore_compute_s ({len(d_rescored)} differ)")
     if name in LINUX_CACHED:
-        number = 4 + LINUX_CACHED.index(name)
+        number = LINUX_CACHED[name][2:]
         if cached is None:
             report(f"3.{number}", False, f"{name}: no cached record {key}")
             return
@@ -669,22 +862,34 @@ def part2(name):
         acquisition = dict(time_s=cached["time_s"], settle_s=cached["settle_s"], n_calls=cached["n_calls"], calibrated_q=cached["calibrated_q"],
                            calibrated_tau_s=cached["calibrated_tau_s"], compute_s=cached["compute_s"],
                            world={k: cached[k] for k in ("range_backoffs", "drift") if k in cached})
-        rescored = norm(score(world, parts_from_columns(spec, cached_path.with_suffix(".npz"), lattice), spec, 1, acquisition))
-        d_score = differences(rescored, cached)
-        report(f"3.{number}a", not d_score, f"{name} scoring half: the cached columns (made on Linux) scored by parts_from_columns and score with "
-                                           f"the cached acquisition fields equal the cached record: {len(d_score)} fields differ" + (f" {d_score[:4]}" if d_score else ""))
+        rescored = norm(score(world, parts_from_columns(spec, cached_path.with_suffix(".npz"), lattice), spec, seed, acquisition))
+        if "rescore_compute_s" in cached:   # its scores were recomputed on this Mac by benchmark.rescore (the lateral-model records, 16 Dec 22:20)
+            d_score = differences(rescored, cached)
+            report(f"3.{number}a", not d_score, f"{name} scoring half: the cached columns (made on Linux) scored by parts_from_columns and score with "
+                                               f"the cached acquisition fields equal the cached record, whose scores benchmark.rescore recomputed "
+                                               f"on this Mac: {len(d_score)} fields differ" + (f" {d_score[:4]}" if d_score else ""))
+        else:   # scored on Linux too: the same code on another machine's libraries, so the last bits may differ
+            d_exact = differences(rescored, cached)
+            d_score, worst_s = close_differences(rescored, cached, rel=1e-12)
+            report(f"3.{number}a", not d_score, f"{name} scoring half: the cached columns scored here by parts_from_columns and score with the "
+                                               f"cached acquisition fields equal the cached record, scored on Linux, within 1e-12 relative "
+                                               f"({len(d_score)} outside; {len(d_exact)} floats differ at all, largest {worst_s:.1e})"
+                                               + (f" {d_score[:4]}" if d_score else ""))
         exact = {k: arrays_equal(episode.columns[k], saved[k]) for k in ("xs", "ys", "measured_xy", "sensor")}
         counts = (episode.record["n_calls"] == cached["n_calls"], episode.record["n_positions"] == cached["n_positions"])
-        ratio = max(float(np.max(np.abs(episode.columns["values"] - saved["values"]) / saved["stds"])),
-                    float(np.max(np.abs(episode.columns["extra_curves"] - saved["extra_curves"]) / saved["extra_stds"])))
+        ratio = max(float(np.max(np.abs(episode.columns[v] - saved[v]) / saved[e])) for v, e in (("values", "stds"), ("extra_curves", "extra_stds"))
+                    if saved[v].size)
         report(f"3.{number}b", all(exact.values()) and all(counts) and ratio <= 1e-6,
                f"{name} acquisition half: xs, ys, measured_xy and sensor equal exactly ({all(exact.values())}), n_calls and n_positions equal "
                f"({all(counts)}); every column value within {ratio:.1e} of its own error bar (limit 1e-6)")
-        d_close, worst = close_differences(mine, cached)
+        counts = {}
+        d_close, worst = close_differences(mine, cached, counts=counts)
         absent = extra_fields(mine, cached)
-        report(f"3.{number}c", not d_close, f"{name} end to end against the cache: every float within 1e-6 relative (largest {worst:.1e}), "
-                                           f"integers, strings and list lengths exact, miss lists within 1e-4: {len(d_close)} differ"
-                                           + (f" {d_close[:4]}" if d_close else ""))
+        n_miss = counts.get("miss", 0)
+        report(f"3.{number}c", not d_close, f"{name} end to end against the cache: every float within {LINUX_REL:g} relative (largest {worst:.1e}), "
+                                           f"NaN only against NaN, integers, strings and list lengths exact; "
+                                           + (f"{n_miss} per-column miss entries within 1e-4" if n_miss else "no per-column miss lists in this cached record")
+                                           + f": {len(d_close)} differ" + (f" {d_close[:4]}" if d_close else ""))
         if absent:
             note(f"3.{number}c", f"fields absent from the cached record: {absent}")
 
@@ -796,7 +1001,7 @@ def parent(quick):
     lines, rows, costs = [], [], []
     with tempfile.TemporaryDirectory(prefix="check_env_") as shared:
         for job in jobs:
-            title = TITLES.get(job) or f"2. {job}: {RUNS[job][1][0]} {RUNS[job][1][1]} in '{RUNS[job][0]}'"
+            title = TITLES.get(job) or f"2. {job}: {RUNS[job][1][0]} {RUNS[job][1][1]} in '{RUNS[job][0]}', seed {RUNS[job][2]}"
             print(f"\n{title}", flush=True)
             out = Path(shared) / f"{job}.json"
             t0 = time.time()
@@ -831,14 +1036,14 @@ def parent(quick):
     print(f"   note 5.3 {', '.join(f'{job} {s:.0f} s / {(r or 0) / 1e9:.2f} GB' for job, s, r in costs)}; total {time.time() - started:.0f} s; "
           f"parent peak memory {rss_bytes() / 1e9:.2f} GB", flush=True)
     if rows:
-        print("\nReproduction table (seed 1): environment | fresh run_one | cached record", flush=True)
+        print("\nReproduction table: environment | fresh run_one | cached record", flush=True)
         for r in rows:
             cells = []
             for name in ("env", "fresh", "cached"):
                 n = r.get(name)
                 cells.append("-" if n is None else f"{n['time_s']:.2f} s, {n['n_calls']} calls, {n['df_rms_hz']:.5f} Hz, {n['energy_rms_mev']:.4f} meV, cov "
                              f"{_cov(n['df_coverage'])}/{_cov(n['energy_coverage'])}")
-            print(f"   note {r['run']} {r['policy']} {r['case']}: " + " | ".join(cells)
+            print(f"   note {r['run']} {r['policy']} {r['case']} seed {r['seed']}: " + " | ".join(cells)
                   + f"; env vs fresh: {r['env_vs_fresh_fields']} fields differ; env vs cache: largest relative difference "
                   + (f"{r['env_vs_cache_largest']:.1e}" if "env_vs_cache_largest" in r else "-"), flush=True)
     failed = [ident for status, ident, _ in lines if status == "FAIL"]

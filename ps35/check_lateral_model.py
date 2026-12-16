@@ -10,7 +10,10 @@ Usage: python -I ps35/check_lateral_model.py     (after: python -I ps35/benchmar
 3. On the simulator: short columns are no more efficient than full ones (why tiers of
    different column height were dropped).
 4. The benchmark runs: at equal time the model beats plain interpolation in frequency shift
-   and in energy; error bars; the organizers' baseline.
+   and in energy; error bars; the organizers' baseline. Since 16 Dec: every cached lateral-model
+   run must be scored with the present substrate curve, one of them is rebuilt from its saved
+   columns, and the comparisons read only the standard and model suites' seed-1 runs, as
+   benchmark.py --report and check_benchmark.py do.
 
 Done when, as the plan put it: tiers found without audit numbers land near the check table;
 active beats uniform at equal time; coverage near 95%. The second is answered differently from
@@ -152,6 +155,12 @@ report(merit["short"] > 0.85 * merit["full"],
 
 print("\n4. The benchmark runs")
 records = bm.load_records()
+# 16 Dec: the substrate curve is the extra corner columns' mean (estimate_volume). A run scored before that, or a rescore
+# left half done, would mix two methods under the same keys; benchmark.VERSION was not raised, so only this line can see it.
+modelled_all = [r for r in records if r["policy"] == "ModelledColumns"]
+stale = [r for r in modelled_all if r.get("info", {}).get("substrate") != "extra"]
+report(modelled_all and not stale, f"{len(modelled_all) - len(stale)} of {len(modelled_all)} cached lateral-model runs are scored with the substrate curve "
+       "from the extra corner columns" + ("" if not stale else " (rescore the others from their saved columns)"))
 jobs = bm.suite("model")
 have = {(r["case"], r["policy"], tuple(sorted(r["settings"].items()))) for r in records}
 missing = [j for j in jobs if (j[0], j[1][0], tuple(sorted(j[1][1].items()))) not in have]
@@ -159,6 +168,25 @@ report(not missing, f"{len(jobs) - len(missing)} of {len(jobs)} runs of the mode
 if missing:
     print("\nRESULT: SOME CHECKS FAILED")
     sys.exit(1)
+# the cache and the code agree: one run rebuilt from its saved columns with the present code
+headline = next(r for r in modelled_all if r["case"] == "simulator default" and r["seed"] == 1 and r["settings"]["pitch"] == 1.0
+                and r["settings"]["duration"] == 0.25 and r["settings"]["top_share"] == 0.25)
+with np.load(bm.CACHE_DIR / f"{bm.run_key(headline['case'], (headline['policy'], headline['settings']), 1)}.npz") as saved:
+    saved = {k: saved[k] for k in saved.files}
+policy = bm.make_policy((headline["policy"], headline["settings"]))
+policy.extra_curves, policy.extra_stds = list(saved["extra_curves"]), list(saved["extra_stds"])
+f0, stiffness, amplitude = saved["sensor"]
+from types import SimpleNamespace  # noqa: E402
+sensor = SimpleNamespace(f0_hz=float(f0), stiffness_n_per_m=float(stiffness), amplitude_pm=float(amplitude))
+lattice = Lattice(ref.x, ref.y, ref.z, ref.corner_mask)
+rebuilt = policy.estimate(sensor, saved["xs"], saved["ys"], saved["values"], saved["stds"], lattice, list(saved["corner_curves"]))
+again = ref.score_energy(rebuilt[0], energy_std=rebuilt[3], substrate_df=rebuilt[2])["rms_closest_plane_mev"]
+report(abs(again - headline["energy"]["rms_closest_plane_mev"]) < 1e-6,
+       f"the {headline['time_s']:.0f} s run rebuilt from its saved columns with the present code: {again:.4f} meV, cached {headline['energy']['rms_closest_plane_mev']:.4f}")
+del saved, rebuilt
+# only the runs of the standard and model suites with seed 1, as benchmark.py --report and check_benchmark.py part 2 read them
+_keys = {bm.run_key(case, spec, 1) for name in ("standard", "model") for case, spec in bm.suite(name)}
+records = [r for r in records if bm.run_key(r["case"], (r["policy"], r["settings"]), r["seed"]) in _keys]
 model = [r for r in records if r["policy"] == "ModelledColumns"]
 plain = [r for r in records if r["policy"] == "FittedColumns"]
 waited = [r for r in records if r["policy"] == "StepAndWait"]
@@ -191,9 +219,9 @@ cover = np.array([r["df"]["coverage_95"] for r in model])
 energy_cover = np.array([r["energy"]["coverage_95"] for r in model])
 report(0.90 <= np.median(cover) <= 0.99 and cover.min() >= 0.85,
        f"frequency-shift error bars cover {np.median(cover):.0%} at the median run ({cover.min():.0%} to {cover.max():.0%}); accept a median of 90-99% and no run below 85%")
-note(f"energy error bars cover {np.median(energy_cover):.0%} at the median run ({energy_cover.min():.0%} to {energy_cover.max():.0%}). Much of the energy error is one offset "
-     f"per run, from the substrate curve, so within a run the bars cover either most positions or few; over the {len(model)} runs the offset is "
-     f"{rms([r['energy']['offset_mev'] for r in model]):.1f} meV rms and the contrast between positions {rms([r['energy']['rms_contrast_mev'] for r in model]):.1f} meV")
+note(f"energy error bars cover {np.median(energy_cover):.0%} at the median run ({energy_cover.min():.0%} to {energy_cover.max():.0%}): too wide. Over the {len(model)} runs "
+     f"the offset common to all positions is {rms([r['energy']['offset_mev'] for r in model]):.1f} meV rms and the contrast between positions "
+     f"{rms([r['energy']['rms_contrast_mev'] for r in model]):.1f} meV")
 baseline = bm.organizers_baseline()
 first = {}
 for name, rows in (("the model", model), ("interpolated columns", plain), ("step and wait", waited)):

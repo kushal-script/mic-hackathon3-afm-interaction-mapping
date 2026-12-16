@@ -576,9 +576,10 @@ def rescore(case, spec, seed=1, cache_dir=CACHE_DIR):
     t0 = time.time()
     df, std, substrate, energy_std, info = policy.estimate(instrument, saved["xs"], saved["ys"], saved["values"], saved["stds"], lattice, list(saved["corner_curves"]))
     measured = saved["measured_xy"]
+    energy = ref.score_energy(df, energy_std=energy_std, substrate_df=substrate)
+    energy["substrate_part_mev"] = substrate_part_mev(ref, substrate)   # as run_one writes it (kept since 16 Dec)
     record.update(info=info, rescore_compute_s=time.time() - t0,
-                  df=ref.score_frequency_shift(df, std_hat=std, measured_xy=measured),
-                  energy=ref.score_energy(df, energy_std=energy_std, substrate_df=substrate))
+                  df=ref.score_frequency_shift(df, std_hat=std, measured_xy=measured), energy=energy)
     if "data_path" in CASES[case]:
         record["truth"] = truth_scores(ref, df, substrate, twin_truth_energy(CASES[case]["data_path"]))
     path.write_text(json.dumps(record, indent=1))

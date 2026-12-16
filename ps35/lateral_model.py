@@ -152,7 +152,9 @@ class SurfaceGP:
     (variance `nugget`: the columns' measurement noise, and structure and stored noise finer
     than the grid, together).
     (A quadratic surface in place of the constant mean was tried and rejected: near the surface
-    it misbehaves at the corners, exactly where the substrate curve is read.)
+    it misbehaves at the corners, exactly where the substrate curve is read. Where a height has
+    no signal the model is the constant mean, the frame's mean; see estimate_volume on why the
+    substrate curve is no longer read from the model.)
     """
 
     def __init__(self, xs, ys, values, length, signal, nugget):
@@ -333,14 +335,20 @@ def corner_blocks(x, y, corner_mask):
     return [(x[c], y[r]) for r in halves(rows) for c in halves(cols)]
 
 
-def estimate_volume(xs, ys, values, stds, x, y, z, corner_mask, to_energy_row=None, pitch=None, corner_values=None, corner_stds=None):
+SUBSTRATE_OPTIONS = ("extra", "model+extra")
+
+
+def estimate_volume(xs, ys, values, stds, x, y, z, corner_mask, to_energy_row=None, pitch=None, corner_values=None, corner_stds=None,
+                    substrate="extra"):
     """The volume from a regular grid of full columns.
 
     xs, ys: grid axes. values, stds: [ys, xs, z] columns and their error bars at heights z.
     x, y: lattice axes; corner_mask [y, x]: the squares whose mean is the substrate curve.
     to_energy_row: the row of the conversion that gives the energy at the closest plane (meV per Hz at each height), for energy error bars.
     corner_values, corner_stds: [n, z] extra columns measured inside the corner squares, if any. The substrate curve is then the
-    precision-weighted mean of two estimates: the model's mean over the corner squares, and the plain mean of these columns.
+    plain mean of these columns; without them, the model's mean over the corner squares.
+    substrate: "extra" (since 16 Dec) as just said, or "model+extra", the behaviour before, kept only to reproduce runs scored
+    before 16 Dec: the model's corner mean and the extra columns' mean, weighted by their variances.
     Returns (df [y, x, z], std [y, x, z], substrate_df [z], energy_std [y, x] or None, info).
 
     std is that of a stored value at a position not measured: the smooth field's uncertainty plus
@@ -350,6 +358,29 @@ def estimate_volume(xs, ys, values, stds, x, y, z, corner_mask, to_energy_row=No
     wide side by construction: the white part is counted in full, as if all of it were real
     structure, although some of it is pixel noise that a smoothed reference does not contain.
     Counting only the smooth field's uncertainty covered too little (about half).
+
+    The substrate curve from the extra columns alone (16 Dec). Above about 7 A the smooth field between the corner squares
+    and the rest of the frame is weaker than the columns' noise there, so at most of those heights the per-height fit finds
+    no signal (45-67% of them in the benchmark runs) and the model is its constant mean: the frame's mean, which holds the
+    molecule's long-range attraction, and whose stated variance is almost nothing. The weighting then gave the extra columns
+    6-13% of the weight there, and the substrate curve carried +2.1 meV (real volume) and +3.1 meV (generated volumes) into
+    every molecule-specific energy at the closest plane, where the energy weighs these heights most. Weighting by variance
+    cannot see a bias. Column noise alone causes it (the stored volume at the grid's positions plus noise drawn from the
+    columns' own error bars loses the signal at 18-100% of those heights); the columns' fitted values add to it, reading
+    bare gold about 10 mHz lower than the molecule at 8.5 A on the real volume, which alone loses the signal at 55%.
+    The extra columns are measured where the curve is defined, so neither matters to them. Their own offset is +0.6 meV on
+    average, against a stated error of about 1 meV.
+    Tested on the benchmark runs, rebuilt from their saved columns (energy error at the closest plane, means; runs that share
+    a seed and setting share their column noise, so they are also counted as groups): seed 1 of the generated volumes,
+    not looked at before the choice, 3.63 -> 1.83 meV, lower in 9 of 9 runs; the real volume's seeds 2-3 2.49 -> 2.19,
+    lower in 6 of 6 groups; seeds 2-3 of the generated volumes 2.66 -> 1.67, lower in 6 of 6 groups. The real volume's seed 1
+    (2.71 -> 2.12) is where it was chosen among the five options tried (extra; model+extra; every corner column; model+extra
+    with a bias term; the model's corner mean with its constant mean replaced by the extras' mean). It does not help with
+    1 A grids of 0.25 s columns (simulator default at 163 s: 2.45 -> 2.58 meV over three seeds, 2.11 / 2.37 / 3.26). There the
+    grid's columns read the upper heights low by an amount common to all of them, which the old curve, made from the same
+    columns, cancelled; it leaves the frequency shift an offset of its own (-0.9 meV at that setting), so even the
+    reference's own substrate curve would give 2.54 meV there. The curve now rests on the 36 extra columns, measured last,
+    so drift tracking matters for it too (60x drift without tracking: 30.8 -> 38.6 meV, a case every method fails).
     """
     values, stds = np.array(values, dtype=float), np.array(stds, dtype=float)
     # a column whose own error bar at a height is far above its neighbours' is not trusted there
@@ -367,14 +398,21 @@ def estimate_volume(xs, ys, values, stds, x, y, z, corner_mask, to_energy_row=No
     fine, fine_share, white_floor = fine_structure(stack, x, y, z)
     df = df + fine
     std = np.sqrt(var + stack.white)
-    substrate = df[corner_mask].mean(axis=0)
-    substrate_var = stack.mean_variance(corner_blocks(np.asarray(x), np.asarray(y), corner_mask))
+    if substrate not in SUBSTRATE_OPTIONS:
+        raise ValueError(f"substrate must be one of {SUBSTRATE_OPTIONS}, not {substrate!r}")
     n_corner = 0 if corner_values is None else len(corner_values)
     if n_corner:
+        own = np.mean(corner_values, axis=0)
         own_var = (np.median(np.asarray(corner_stds) ** 2, axis=0) + stack.white) / n_corner   # each column: its noise and its position's white part
-        weight = substrate_var / np.maximum(substrate_var + own_var, 1e-30)                   # the weight of the extra columns' mean
-        substrate = (1.0 - weight) * substrate + weight * np.mean(corner_values, axis=0)
-        substrate_var = substrate_var * own_var / np.maximum(substrate_var + own_var, 1e-30)
+    if n_corner and substrate == "extra":
+        substrate_df, substrate_var = own, own_var
+    else:
+        substrate_df = df[corner_mask].mean(axis=0)
+        substrate_var = stack.mean_variance(corner_blocks(np.asarray(x), np.asarray(y), corner_mask))
+        if n_corner:                                                                           # "model+extra"
+            weight = substrate_var / np.maximum(substrate_var + own_var, 1e-30)               # the weight of the extra columns' mean
+            substrate_df = (1.0 - weight) * substrate_df + weight * own
+            substrate_var = substrate_var * own_var / np.maximum(substrate_var + own_var, 1e-30)
     energy_std = None
     if to_energy_row is not None:
         rho = height_correlation(stack.residuals())
@@ -395,6 +433,7 @@ def estimate_volume(xs, ys, values, stds, x, y, z, corner_mask, to_energy_row=No
                 white_floor_hz=float(np.sqrt(white_floor)),
                 fine_share={f"{h:g}": float(fine_share[at(h)]) for h in (0.0, 1.0, 3.0, 5.0)},
                 noise_hz={f"{h:g}": float(np.sqrt(noise_var[at(h)])) for h in (0.0, 1.0, 3.0, 5.0)},
-                substrate_std_hz={f"{h:g}": float(np.sqrt(substrate_var[at(h)])) for h in (0.0, 1.0, 3.0, 5.0)})
-    return df, std, substrate, energy_std, info
+                substrate_std_hz={f"{h:g}": float(np.sqrt(substrate_var[at(h)])) for h in (0.0, 1.0, 3.0, 5.0)},
+                substrate=substrate if n_corner else "model")
+    return df, std, substrate_df, energy_std, info
 

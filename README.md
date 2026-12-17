@@ -204,6 +204,11 @@ The apex-tail study (`ps35/study_apex_tail.py`) shows why. If the apex keeps a f
 | ![Apex tail on the real volume](figures/apex_tail_real.png) | the tail fit on the real volume |
 | ![Decomposition](figures/decomposition.png) | the five hypotheses with every error component |
 
+**Why these data cannot split apex from tip body, and what would.** This is a limit of the data, not of the code. The frequency shift measures only their sum, and the on-axis point above fits as either. Their distance laws differ, but the stored tail looks processed: its top plane, at 30 Å, is exactly -0.0100 Hz at every pixel, so it cannot calibrate the tip body. The current, zero from 3 Å up, places the molecule but says nothing about the tip body. TipVoxel's amplitude and phase only replay the stored frequency shift through its cantilever and PLL. Other measurements, none made here, could split them:
+- the same tip over the molecule before and after picking up a CO, compared at the same scanner height: the tip body cancels in the difference, leaving the change at the apex;
+- unprocessed long-range curves over bare gold, contact potential compensated, to fit the tip body and subtract its pull;
+- the same tip over an adsorbate of known interaction.
+
 ### 3.9 The benchmark as an environment
 
 ![The baselines in the environment](figures/env_baselines.png)
@@ -455,7 +460,7 @@ The reference (`data/derived/reference.npz`) is built on first use. Generated da
 
 ## 8. Limitations and open questions
 
-- **Apex against tip body is not resolved by the data.** The spread between hypotheses (46 meV per pixel) is set by how apex and tip body are defined, and no twin yet reproduces the real regime: an on-axis r⁻⁶ source of about 50 eV Å⁶ shared between a CO and the metal behind it. Gate 3 as written is not met.
+- **Apex against tip body is not resolved by the data.** The spread between hypotheses (46 meV per pixel) is set by how apex and tip body are defined, and no twin yet reproduces the real regime: an on-axis r⁻⁶ source of about 50 eV Å⁶ shared between a CO and the metal behind it. Gate 3 as written is not met; [section 3.8](#38-apex-against-bulk-tip) says why these data cannot meet it and what data could.
 - **Energy error bars are conservative.** They are about 2.5-3 times the actual error, because the field term counts white scatter in full. The extra corner columns keep a +0.6 meV bias from the column fit at 7.5-10 Å.
 - **The noise model is white across the surface.** The real file's noise is correlated across the surface and 1.2-1.3 times larger above 6 Å. Step and wait reads white thermal noise only in this model. With the detector noise that passes through the PLL added, its 10 ms read noise rises with the published Q (31 to 47 mHz) and the noisy sensor (56 to 121 mHz) but falls with the quiet sensor (56 to 29 mHz) and the slow PLL (56 to 31 mHz). The gains therefore lean towards step and wait in some cases and against it in others. The benchmark has not been rerun with this readout.
 - **In the benchmark drift was tested in one direction** (+y and down), and tracking is what keeps the corner columns, measured last, where they were asked. Prototype runs outside the benchmark (seed 1, 60 times drift, the lateral model on the 1 Å grid with 0.25 s columns), with the lateral drift along -x, +x or -y or the vertical drift upward, give 2.36-2.62 meV with tracking, against 2.62-2.91 meV over three seeds in the benchmark's direction. Upward drift doubles the frequency-shift error (0.130 against 0.059 Hz), all of the excess at 0-1 Å (`PS3.5_PLAN.md`, "What the feasibility tests showed", point 3).

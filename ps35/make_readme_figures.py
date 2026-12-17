@@ -223,7 +223,7 @@ def figure_1():
              norm=LogNorm(0.5, 100), ticks=[1, 10, 100])
     draw_molecule(ax, placement)
     ax.set_title(f"a  current at the closest plane\ncentre ({placement['x']:.2f}, {placement['y']:.2f}) Å, {placement['angle_deg']:.1f}°",
-                 loc="left")
+                 loc="left", fontsize=7.8)
     for k, (image, height, tag) in enumerate(((df0, z[k0], "b"), (df3, z[k3], "c"))):
         ax = fig.add_subplot(gs[0, k + 1])
         show_map(ax, image, x, y, FIELD, None, None, "frequency shift (Hz)")
@@ -499,7 +499,7 @@ def figure_4():
     for k, (cell, title, image, cmap, vmin, vmax, label) in enumerate(panels):
         ax = fig.add_subplot(cell)
         show_map(ax, image, ref.x, ref.y, cmap, vmin, vmax, label)
-        ink = "white" if k < 2 else INK
+        ink = INK if k == 2 else "white"
         ax.contour(ref.x, ref.y, mask.astype(float), levels=[0.5], colors=[ink], linewidths=0.7)
         for tag, (_, (sx, sy)) in SITES.items():
             ax.text(sx, sy, tag, ha="center", va="center", fontsize=7.5, weight="bold", color=ink)

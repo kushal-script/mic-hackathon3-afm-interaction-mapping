@@ -53,6 +53,7 @@ The full research log, with every number and where it comes from, is [PS3.5_PLAN
 | Spread between apex hypotheses | median 46.4 meV per pixel, set by definition, not by the measurement |
 | Error a 211 s acquisition adds to the apex | 2.8-4.8 meV rms per pixel for hypotheses (i)-(iv), 2.6 meV for (v) (seed 1) |
 | The benchmark as an environment | 11 runs replayed step by step equal a fresh benchmark run in every field, with bit-identical columns |
+| Other systems, generated volumes (lateral model, 1 Å grid) | 1.38 / 0.86 / 1.46 / 2.30 meV (one run each, seed 1) on pentacene, a gold adatom, two molecule rows with no bare corner and 0.10 x 0.15 Å pixels; every CoPc result unchanged ([section 4.7](#47-beyond-copc)) |
 
 ## 3. The imaging algorithm, end to end
 
@@ -322,11 +323,43 @@ The energy offset was positive in 98 of 99 runs before; it is positive in 51 now
 - **Energy.** The lateral model's bars cover 100% at the median run and at least 98.5% in every run, so they are too wide: σ is about 2.5 times the rms error (5.6 against 2.2 meV on the real volume).
 - **Substrate part.** It falls within 1.96 σ in 100% of 104 runs, against 3% before the substrate fix.
 
+### 4.7 Beyond CoPc
+
+The code was written for one volume and assumed CoPc in six places: Q from lateral contrast, a fixed molecule mask and sizes in pixels, four-fold placement, four bare corners, the CoPc geometry in the twin generator, and a stiffness stored in the file. A feasibility test on generated volumes, with the code unchanged, showed what that cost. Over a single gold adatom, which gives almost no lateral contrast, Q self-calibration returned 4,584 to 9,913, or no damping at all, against a true 3,000. The -20 meV molecule mask was empty for so weak an adsorbate, and scoring crashed; scored over a relative mask set by the test, the lateral model's energy was 20.8 meV off with the calibrated Q (5,915) and 1.01 meV off with the true one. Placement wrapped angles modulo 90 degrees, so pentacene at 98 degrees came out at 8 degrees with its atoms 6.37 Å off.
+
+Six changes now cover these cases. Each is an option, or acts only where the old code failed, so every CoPc and twin result is unchanged bit for bit: run keys are unchanged, and old and new code give identical records and saved columns for five cached runs.
+
+| Change | What it does | On generated volumes (`ps35/check_generality.py`) |
+|---|---|---|
+| 1. Q on weak contrast (`instrument.py`) | The lateral steps' Q is used only if the fit's relative error on the damping is at most 0.1 and the fitted step between the two positions at least 0.6 Hz. Otherwise Q comes from a ring-down value passed in (`ring_down_q`) or from height steps at the closest plane (5.0 s more), and the run's record carries `damping_fallback` | Pentacene passes (0.013 and 3.43 Hz; Q 2,993 against 3,000). The adatom is flagged on both seeds (lateral Q 5,916 and 5,718), and height steps give 3,048 and 2,923; a ring-down Q is used with no extra reading. CoPc passes with room (at most 0.025 and at least 5.5 Hz over nine calibrations in `check_instrument.py`) |
+| 2. Molecule mask and sizes (`reference.py`) | A relative mask (`molecule_fraction` of the deepest closest-plane energy) or a given one (`molecule_mask`); an empty mask is refused at build and before any acquisition. Kernel and corner squares in Å (`kernel_a`, `corner_a`), each axis with its own pixel size | On the adatom the default -20 meV mask is refused (deepest -6.33 meV); a fraction of 0.2 gives a reference 0.006 meV from the generator's truth. On 0.10 x 0.15 Å pixels the 0.5 Å kernel is 5 x 3 pixels and the 1 Å corners 10 x 7 (x by y); that reference is 0.897 meV from its truth |
+| 3. Placement for any symmetry (`locate_molecule.py`) | `locate(symmetry=n)` treats the molecule as n-fold and reports angles modulo 360/n. The geometry is checked first: every atom turned by 360/n must land within 0.05 Å of an atom of its element | Pentacene at 98 degrees with `symmetry=2`: 98.00 degrees, atoms 0.000 Å off. The default 4 is refused before any fit (after a 90-degree turn an atom lies 4.71 Å from any atom of its element), naming n = 1, 2 |
+| 4. Any substrate region (`reference.py`, `strategies.py`, `lateral_model.py`) | `substrate_mask`, a mask or rectangles in Å, replaces the four bare corner squares. Each connected part gets the extra columns a corner square had (9 with the lateral model, 4 with fitted columns or step and wait), a region of more than four parts shares the four squares' total (36 or 16) by size, curves are weighted by part size, and a generated volume's truth is referred to the same region | Two pentacene rows whose ends cover all four corners: with the bare strip between them as the region (1,540 pixels), the 9 extra columns all fall inside it and the reference is 0.577 meV from the truth. A speckled region of 121 parts gets the lateral model's 36 positions, all distinct |
+| 5. Other geometries (`twin.py`) | `--geometry any.xyz` generates a volume for any planar molecule; parameters for elements the spec lacks come from tables of 21 elements and are stored in the file | Pentacene (C22H14), the adatom (Au1) and the layer (C44H28) pass TipVoxel's validation; where 0.02 Hz of pixel noise was asked for, the stored frequency shift is 0.0201-0.0202 Hz from the sum of the true parts |
+| 6. Stiffness (`pes.py`, `noise.py`, `instrument.py`, `reference.py`) | `stiffness_n_per_m` for a file without 'spring_constant', which TipVoxel's format does not require | Refused by name without it; with 1,800 N/m the instrument calibrates (Q 3,024 against 3,000) and a column gives -5.076 Hz at the closest plane against -5.000 stored |
+
+Two fixed sizes went with these. `grid_floor` used the x grid for both axes, so a 200 x 150 frame raised an IndexError, and `check_reference.py` took the frame as 200 x 200 pixels; the grid floors on that frame now equal those of the same frame turned by 90 degrees to 1e-15. A generated volume's reference options are now part of every run key and of the saved reference's name, so two references of one volume share neither a cached run nor a truth, in the benchmark or the environment (in the test their truths differ by up to 19.8 meV).
+
+End to end, with the lateral model on the 1 Å grid, one run each (seed 1). Errors are rms; the energy is against the volume's own reference and, in brackets, against the generator's truth:
+
+| Generated volume | Frame | Simulated time | Frequency-shift error | Energy error (against the truth) |
+|---|---|---|---|---|
+| Pentacene, two-fold, at 98 degrees, with another sensor (30,210 Hz, 1,800 N/m, 60 pm) and 0.02 Hz pixel noise | 200 x 150 pixels of 0.12 Å | 174.0 s | 0.0383 Hz | 1.38 meV (1.50) |
+| A single gold adatom, Q from height steps (3,048) | 160 x 160 of 0.1 Å | 118.4 s | 0.0175 Hz | 0.86 meV (0.86) |
+| Two pentacene rows with no bare corner, the strip between them as substrate | 140 x 200 of 0.12 Å | 150.1 s | 0.0616 Hz | 1.46 meV (1.38) |
+| Pentacene on anisotropic pixels | 180 x 110 of 0.10 x 0.15 Å | 130.2 s | 0.0540 Hz | 2.30 meV (2.02) |
+
+The same setting on CoPc gives 2.11 / 2.37 / 3.26 meV over seeds 1-3. On pentacene the energy bars cover 100%, and on the 2 Å grid fitted columns are 3.69 and 2.16 times faster than step and wait at equal energy error; the frequency-shift gain, 4.05 times, rests on errors only 1.00-1.05 times the grid's floor.
+
+**Refusals.** What cannot work is refused by name before any reading is taken: a file without 'spring_constant' when no stiffness is passed, or without 'resonance_frequency' or 'oscillation_amplitude', or without a current-noise profile when noise is on; a molecule fraction outside (0, 1); a top height above the data, or above the 10 Å lattice of a generated volume's truth (before any instrument is built); a ring-down Q that is not a positive number; fewer than two lateral steps; a reference put into the benchmark's store by hand, whose options its run key would not hold; the default mask on the adatom; four-fold placement of pentacene.
+
+**What this does not show, and what stays CoPc-specific.** Every volume above comes from the same twin generator and TipVoxel dynamics as the CoPc twins, and the pentacene placement uses the template's own current model. So this shows the code working on other frames, sensors, molecules and substrate regions, not the physics of other materials; no second real dataset exists to test that. The height-step Q runs high, +2.2% on average at Q 3,000 over 12 seeds (2.9% rms, at most 4.8%), for a reason not yet found, so its stated error is the fit's own doubled. `decompose.py` and `study_apex_tail.py` keep the -20 meV molecule mask, the 5- and 10-pixel kernel and corners and angles modulo 90 degrees; `audit_dataset.py` still needs 'spring_constant'; and the placement's symmetry disc and harmonic annulus are sized for CoPc ([section 8](#8-limitations-and-open-questions)).
+
 ## 5. Time and space complexity
 
 Two clocks are kept apart. **Simulated acquisition time** is the simulator's total dwell plus a settling hold of three stage time constants (about 45 ms) after every lateral jump; lateral moves and all computing cost nothing on it, and it is the quantity the challenge minimises. **Computing time** is wall-clock time on the host: integrating the probe dynamics, fitting, the lateral model and scoring.
 
-For fitted columns on a grid of pitch h, acquisition is 3.47 s of calibration + G x t_col + 36 x t_extra, with G = (floor(19.9/h) + 1)^2 and t_col = 0.347 s for 0.25 s columns (the duration plus about 0.1 s of holds and settling). It grows as d/h^2. Computing is dominated by simulator calls: a column always makes 116-126 glide calls plus 18 settling calls whatever its duration, because a glide is 100 commands and a longer column only lengthens each call. So computing grows as 1/h^2 but hardly with d. Step and wait is the other extreme: 2.6 s of simulated time per 32-height column for 150-165 ms of computing.
+For fitted columns on a grid of pitch h, acquisition is 3.47 s of calibration + G x t_col + 36 x t_extra, with G = (floor(19.9/h) + 1)^2 and t_col = 0.347 s for 0.25 s columns (the duration plus about 0.1 s of holds and settling). It grows as d/h^2. Where the lateral steps cannot fix Q ([section 4.7](#47-beyond-copc)), height steps add 5.0 s to the calibration; with another substrate region the lateral model's 36 extra columns become 9 per connected part, and a region of more than four parts shares the 36 by size (fitted columns and step and wait: 4 per part, 16 shared). Computing is dominated by simulator calls: a column always makes 116-126 glide calls plus 18 settling calls whatever its duration, because a glide is 100 commands and a longer column only lengthens each call. So computing grows as 1/h^2 but hardly with d. Step and wait is the other extreme: 2.6 s of simulated time per 32-height column for 150-165 ms of computing.
 
 Symbols: L = 200 x 200 = 40,000 lattice pixels; n_z = 100 heights over 0-10 Å; V = 200 x 200 x 3,001 stored values per channel (two channels); G = n^2 grid columns (n = 10 / 20 / 40 at 2 / 1 / 0.5 Å) plus 36 corner columns; N = simulator calls in one move; k = map lookups per call; p = 25 column-fit parameters; q = 40 conversion basis functions; s = 11, the drift patch side; A = 57 atoms; C_f = 625 fit columns; n_q = 54-67 quadrature nodes; F = least-squares runs; C = columns taken so far in an episode; M <= C distinct positions; L_mol = 26,296 molecule pixels; R = cached runs.
 
@@ -340,7 +373,7 @@ Sources of the measured numbers: (P) the research log `PS3.5_PLAN.md`; (C) deriv
 | 4. Frequency shift to energy (`pes.py`, `reference.py`) | Conversion matrix O(n_z 32 q + 4000 q + q^3 + n_z^2 q), built once; applying it is O(L n_z^2). One column's smoothest fit: up to 73 smoothing weights x O(q^3) plus O(q n_z^2) for its errors. Reference: O(V) to read, O(L n_z) to sample and filter, O(L n_z^2) to convert | O(n_z^2) for the matrix; the reference build holds 480 MB of float32 frequency shift, then O(L n_z) float64 fields of 32 MB each | matrix built in 3 ms and applied to 200 x 200 x 100 in 6 ms (M); a twin's reference about 2 s and 0.9 GB (E) | reading the volume, then one [L, n_z] x [n_z, n_z] product |
 | 5. Combining columns (`lateral_model.estimate_volume`) | One Gaussian process per height with a separable kernel K_y ⊗ K_x (Matern 5/2), applied in the factors' eigenbasis, so there is no solve of size G. Per height: 22 eigendecompositions of n x n, about 1,200-1,300 likelihood evaluations of O(G), prediction O(L n), fine structure O(G + L). Total O(n_z (22 n^3 + 1,300 G + L n)) + O(G n_z^2) + O(L n_z^2) for the energy error bars; a plain GP would be O(n_z G^3) | O(L n_z) per output field (mean, variance, fine structure, std); O(n_z n^2) eigenvectors | 1.6 / 1.9 / 2.6 s for 10^2 / 20^2 / 40^2 columns onto 200 x 200 x 100; 10.6-20.3 ms per height to fit, of which 0.5-2.5 ms eigendecompositions; error bars 0.55 s (M); the 163 s run's estimate 2.4 s (E); a rescore 2.8 s (L) | the Nelder-Mead likelihood search, then the O(L n_z^2) error-bar contraction |
 | 6. Benchmark run (`benchmark.run_one`, `rescore`) | stage 3 + (G + 36) x stage 2 + stage 5 + scoring O(L n_z^2) + held-out distances O(L log M) with a k-d tree; rescore is stage 5 + scoring with no simulator; equal-error curves O(R log R) each; a cache lookup O(1) by a sha1 key | O(V) + the reference + the call history per process; O(G n_z) saved columns per run on disk | 163 s run: about 63,900 calls (C) and about 32 s of computing (E); 67-run suite: 16.7 h simulated in 170 min of computing (P); about 1.2 GB per process (C) | simulator calls, about 87% of the 32 s |
-| 7. Placement and decomposition (`locate_molecule.py`, `decompose.py`) | Placement: 8 starts x up to 200 evaluations x O(n_h A N_pix) with N_pix = 10,000, n_h = 3; the spread runs 18 of these. Decomposition: F x up to 300 evaluations x O(A C_f n_q), with F = 33-36 shape fits + 48 CO grid fits; maps O(A L) per hypothesis; each bootstrap draw O(L n_z (38 + 2 n_z)) plus about 20 warm fits and 30 maps | O(A C_f n_q) per fit array (19 MB); O(A L) per map array (18 MB) | placement 3.6 s, 17 variants 84 s; survey pass 48 s simulated, 9-10 s of computing; decomposition 47 s on the full volume and 56-83 s on 163 s runs; draws 17-24 s each (L); whole check 36 min alone (P), 49 min and 1.49 GB in the logged rerun (L) | inverse-sixth-power and sphere sums over atoms x columns x nodes inside `least_squares` |
+| 7. Placement and decomposition (`locate_molecule.py`, `decompose.py`) | Placement: 8 starts x up to 200 evaluations x O(n_h A N_pix) with N_pix = 10,000, n_h = 3; the spread runs 18 of these. Decomposition: F x up to 300 evaluations x O(A C_f n_q), with F = 33-36 shape fits + 48 CO grid fits; maps O(A L) per hypothesis; each bootstrap draw O(L n_z (38 + 2 n_z)) plus about 20 warm fits and 30 maps | O(A C_f n_q) per fit array (19 MB); O(A L) per map array (18 MB) | placement 3.3 s, 17 variants 66 s; survey pass 48 s simulated, 9 s of computing; decomposition 48 s on the full volume and 50-61 s on 163 s runs; draws 12-20 s each (L); whole check 36 min alone (P), 37 min and 1.29 GB in the logged rerun (L) | inverse-sixth-power and sphere sums over atoms x columns x nodes inside `least_squares` |
 | 8. Environment (`env.py`) | step = the move (stage 2) + the reward O(C n_z + M log M + L_mol log M); the reward is recomputed from all columns each step, so an episode's rewards cost O(C^2 n_z + C L_mol log M); reset = stage 3 | O(V) + the reference + O(C n_z) column buffers (doubled when full) | column move 55-70 ms; 32-height step column 150-165 ms; reward 1-6 ms (2.0-3.7 ms below 120 columns, 5-6 ms at 416-436); reset 1.7 s; the 163 s episode about 32 s; 1.5-1.8 GB with a fresh benchmark run in the same process (E) | the move's simulator calls; for the reward, Delaunay triangulation and point location at 26,296 pixels |
 
 **How a full run scales.**
@@ -357,7 +390,7 @@ Sources of the measured numbers: (P) the research log `PS3.5_PLAN.md`; (C) deriv
 - *The stored volume*: 200 x 200 x 3,001 values x 2 channels x 4 bytes = 960 MB, read whole by each process. Processes do not share it, so each benchmark worker holds about 1.2 GB; five workers swapped on a 16 GB machine and took 4.7 h for a suite that three finish in 9 minutes (P).
 - *Lattice fields* are O(L n_z): 32 MB per float64 [200, 200, 100] array. The reference keeps three, the lateral model's output four.
 - *Call histories* grow with every call and are never trimmed: about 920 bytes per call, about 59 MB for the 163 s run (M).
-- *Peaks*: 1.5-1.8 GB per process for an episode plus a fresh run (E), 1.49 GB for the decomposition check (L); `check_env.py` fails any child above 2.0 GB.
+- *Peaks*: 1.5-1.8 GB per process for an episode plus a fresh run (E), 1.29 GB for the decomposition check (L); `check_env.py` fails any child above 2.0 GB.
 
 Code locations for each claim: simulator lookup `vendor/TipVoxel/TipVoxel_1_1.py` (searchsorted and the 2x2x2 hyperslab) and `probe_dynamics.py` (one lookup per right-hand side); column fit `observer.fit_curve` and `observer.whiten` (banded Cholesky); calibration `instrument.calibrate` and `observer.calibrate_dynamics`; conversion `pes.conversion_matrices`; lateral model `lateral_model` (separable kernel eigendecompositions, Nelder-Mead, error-bar contraction); scoring and the k-d tree `reference.py`; decomposition `decompose.py` and `study_apex_tail.py` (fit step 8, at most 300 evaluations, CO grid 3 x 4); environment `env.py` (column buffers, reward).
 
@@ -371,28 +404,29 @@ Code locations for each claim: simulator lookup `vendor/TipVoxel/TipVoxel_1_1.py
 | `results/decomposition/real.json` | the apex hypotheses on the full volume, every error component, placement variants |
 | `results/decomposition/real_fast_163s.json` | the same from the 163 s run plus its survey |
 | `results/decomposition/twins.json` | the decomposition on the three synthetic twins against their truth |
-| `results/checks/*.log` | the output of each piece's check script, each ending in its pass line |
+| `results/checks/*.log` | the output of every check script, including `check_generality.py` for other systems, each ending in its pass line |
 | `figures/pipeline/*.png` | the seven end-to-end figures above, 0-6 (`ps35/make_readme_figures.py`) |
 | `figures/*.png` | the benchmark, robustness, apex-tail, decomposition and environment figures |
 | `data/copc_geometry/copc.xyz`, `data/copc_source/*.cif` | the molecule's coordinates and the two crystal structures they come from |
 
-Every check was run on 17 Dec from the final code (the decomposition check's log is its run of 16 Dec, 22:21-23:11, after the substrate fix). Time is wall-clock, memory the peak resident size reported by `/usr/bin/time -l`.
+Every check was run again on 17 Dec (14:38-15:05 IST) on the final code, which adds the options for other systems ([section 4.7](#47-beyond-copc)), one at a time with two math threads. The decomposition check ran on the same code from 13:56 to 14:33 in a copy of the project, because it rewrites the decomposition results and figure in place; its saved arrays equal the earlier ones by sha256, its JSON results differ only in timing and memory fields and in the output paths they record, and its figure is byte-identical. Every line of the earlier logs is reproduced apart from timings, memory, two unseeded random seeds in `check_env.py` and two notes in `check_decompose.py` on where it ran. Computing times and resident peaks vary between runs: `check_fast_reader.py`, `check_drift.py` and `check_env.py`, which gained no new part, took 13-14% longer than in the earlier logs (19 to 22 s, 183 to 209 s, 515 to 584 s), and the decomposition check 26% less (2,959 to 2,199 s). The computing costs quoted in sections 3.9, 5 and 9 were measured on the earlier runs; these logs give 58-79 ms per column move, 167-184 ms per step column, 2.2-6.5 ms per reward and a reader 22-29 times faster than TipVoxel's (0.55-1.14 against 12.6-33.4 ms per call). Time is wall-clock, memory the peak resident size reported by `/usr/bin/time -l` (for `check_env.py` and `check_generality.py`, which run each job in a child process, the largest child); the count in brackets is the number of ok lines in the log.
 
 | Check | What it verifies | Result | Time | Peak memory |
 |---|---|---|---|---|
-| `check_fast_reader.py` | FastSimulator gives readings identical to TipVoxel's own Simulator | identical readings | 19 s | 1.10 GB |
-| `check_noise.py` | the noise model reproduces the three published noise formulas within 2% | all checks passed | 1 s | 0.23 GB |
-| `check_instrument.py` | column and pass accuracy and error bars on the simulator; self-calibration | all checks passed | 29 s | 1.12 GB |
-| `check_pes.py` | the exact forward model and conversion on 150 meV test wells; a simulator column's energy | all checks passed | 5 s | 1.13 GB |
-| `check_drift.py` | drift velocity and corrected errors for drift from 0 to 5e-3 Å/s | all checks passed | 183 s | 1.12 GB |
-| `check_reference.py` | the reference PES against the stored curves, the audit and the organizers' pipeline | all checks passed | 8 s | 2.25 GB |
-| `check_strategies.py` | the policies' error bars and time predictions | all checks passed | 103 s | 1.76 GB |
-| `check_twin.py` | the synthetic twins' format, forward model, parts and determinism | all checks passed | 31 s | 1.71 GB |
-| `check_locate_molecule.py` | molecule placement from the current on twins and the real volume | all checks passed (117 s) | 117 s | 0.17 GB |
-| `check_lateral_model.py` | the lateral model against interpolation; every run scored with the corner substrate curve | all checks passed | 22 s | 2.55 GB |
-| `check_benchmark.py` | the cache, scoring, equal-error comparisons and figures | all checks passed | 73 s | 3.28 GB |
-| `check_decompose.py` | the decomposition reproduces the apex-tail study; rebuilt runs equal their cached scores | all checks passed (82 checks) | 2,959 s | 1.49 GB |
-| `check_env.py` | the environment reproduces the benchmark run for run; rules, leaks and costs | all checks passed (46 checks) | 515 s | 1.76 GB |
+| `check_fast_reader.py` | FastSimulator gives readings identical to TipVoxel's own Simulator | identical readings | 22 s | 1.10 GB |
+| `check_noise.py` | the noise model reproduces the three published noise formulas within 2%; a file without 'spring_constant' is refused by name and opens with `stiffness_n_per_m` | all checks passed (27 checks) | 1 s | 0.23 GB |
+| `check_instrument.py` | column and pass accuracy and error bars on the simulator; self-calibration, its damping test, and the height-step and ring-down fallbacks on a file with almost no lateral contrast | all checks passed (18 checks) | 46 s | 1.11 GB |
+| `check_pes.py` | the exact forward model and conversion on 150 meV test wells; a simulator column's energy; the stiffness from the file or passed in | all checks passed (12 checks) | 6 s | 1.13 GB |
+| `check_drift.py` | drift velocity and corrected errors for drift from 0 to 5e-3 Å/s | all checks passed (18 checks) | 209 s | 1.12 GB |
+| `check_reference.py` | the reference PES against the stored curves, the audit and the organizers' pipeline; the options for other systems, bit-identical to the default at CoPc's values | all checks passed (27 checks) | 15 s | 2.34 GB |
+| `check_strategies.py` | the policies' error bars and time predictions; extra columns over any substrate region | all checks passed (19 checks) | 121 s | 1.51 GB |
+| `check_twin.py` | the synthetic twins' format, forward model, parts and determinism; another geometry (a gold adatom) | all checks passed (42 checks) | 34 s | 1.71 GB |
+| `check_locate_molecule.py` | molecule placement from the current on twins and the real volume; a two-fold molecule (pentacene) at four angles, and the default four-fold symmetry refused for it | all checks passed (17 checks, 147 s) | 148 s | 0.17 GB |
+| `check_lateral_model.py` | the lateral model against interpolation; every run scored with the corner substrate curve; blocks and weights for any substrate region | all checks passed (19 checks) | 24 s | 1.92 GB |
+| `check_benchmark.py` | the cache, scoring, equal-error comparisons and figures; grid floors on a frame that is not square; an empty molecule mask refused before anything is acquired | all checks passed (45 checks) | 75 s | 2.94 GB |
+| `check_decompose.py` | the decomposition reproduces the apex-tail study; rebuilt runs equal their cached scores | all checks passed (82 checks) | 2,199 s | 1.29 GB |
+| `check_env.py` | the environment reproduces the benchmark run for run; rules, leaks and costs | all checks passed (46 checks) | 584 s | 1.74 GB |
+| `check_generality.py` | the options for other systems end to end on four generated volumes (pentacene, a gold adatom, two molecule rows with no bare corner, anisotropic pixels): references, Q calibration, benchmark runs and run keys, placement, the environment, substrate regions, and contents or options that must be refused | all checks passed (53 checks) | 303 s | 1.52 GB |
 
 ## 7. Reproduce
 
@@ -407,16 +441,17 @@ Download `CoPc_Current_FrequencyShift_clean.h5` from [Zenodo 25105350](https://d
 
 | Step | Command | Cost |
 |---|---|---|
-| Twins (synthetic volumes) | `ps35/twin.py --name twin_sphere --preset sphere` (also `pyramid`, `pyramid_tail`) | 25-40 s and 1.5 GB each |
+| Twins (synthetic volumes) | `ps35/twin.py --name twin_sphere --preset sphere` (also `pyramid`, `pyramid_tail`; `--geometry other.xyz` for another planar molecule) | 25-40 s and 1.5 GB each |
 | Benchmark suites | `ps35/benchmark.py`, `--suite model`, `--suite robustness --seeds 1 2 3` | the standard suite took 170 minutes of computing |
 | Benchmark report and figures | `ps35/benchmark.py --report` | seconds, from the cache |
 | Decomposition | `ps35/decompose.py` | about 36 minutes with every draw |
 | Figures in this README | `ps35/make_readme_figures.py` (figures 0-6; `--only N` for figure N) | 50 s, 1.48 GB |
 | Result tables | `ps35/export_results.py` | seconds |
-| Checks | `ps35/check_<piece>.py` | see the table in section 6 |
-| Environment check | `ps35/check_env.py` (`--quick` for a short version) | about 9 minutes (2-3 with `--quick`) |
+| Checks | `ps35/check_<name>.py`, one at a time | see the table in section 6 |
+| Environment check | `ps35/check_env.py` (`--quick` for a short version) | about 10 minutes (584 s in the logged run; 2-3 with `--quick`) |
+| Generality check | `ps35/check_generality.py` (its volumes go to a temporary folder outside `data/`) | about 5 minutes (303 s in the logged run; largest child 1.52 GB) |
 
-The reference (`data/derived/reference.npz`) is built on first use. Generated data (the benchmark cache, the decomposition outputs, the twins) stays in `data/` and is not stored in this repository. Most scripts need up to about 2 GB of memory; `check_benchmark.py`, which runs the benchmark inside its own process, peaks at 3.3 GB.
+The reference (`data/derived/reference.npz`) is built on first use. Generated data (the benchmark cache, the decomposition outputs, the twins) stays in `data/` and is not stored in this repository. Most scripts need up to about 2 GB of memory; `check_benchmark.py`, which runs the benchmark inside its own process, peaks at about 3 GB (2.94 GB in the logged run, 3.28 GB in the one before); `check_reference.py` needs 2.3 GB and `check_lateral_model.py` up to 2.6 GB (1.92 GB in the logged run, 2.55 GB in the one before).
 
 ## 8. Limitations and open questions
 
@@ -425,6 +460,9 @@ The reference (`data/derived/reference.npz`) is built on first use. Generated da
 - **The noise model is white across the surface.** The real file's noise is correlated across the surface and 1.2-1.3 times larger above 6 Å. Step and wait reads thermal noise only in this model, so every gain leans towards it.
 - **Drift was tested in one direction**, and tracking is what keeps the corner columns, measured last, where they were asked.
 - **The environment scores free agents with interpolated columns.** The lateral model needs a grid, and no scattered-column estimator exists yet. Step-column error bars are read noise only.
+- **Other systems are tested on generated volumes only.** Every volume in [section 4.7](#47-beyond-copc) comes from the same generator and dynamics as the CoPc twins, and the pentacene placement is in-model, so they test the code, not other physics. In the two-row layer the generator's molecule terms still average -14.4 meV over the bare strip at the closest plane, the tip body's attraction from both rows; the corner squares it replaces lie on the rows' ends and carry -46.1 meV.
+- **The Q fallback is biased.** Height-step Q is 2.2% high on average at Q 3,000 (12 seeds, at most 4.8%), and on the adatom a Q 5% or 10% too high raises the lateral model's energy error from 1.01 to 2.86 or 4.04 meV, 0.3-0.4 meV per 1% (a Q 5% too low gives 0.84 meV). Its stated error is the fit's own doubled, after which the errors are 0.90 times the stated ones (rms). Its 5.0 s are not in the policies' predicted times.
+- **Some parts remain CoPc-specific.** `decompose.py` and `study_apex_tail.py` (the -20 meV mask, the 5- and 10-pixel kernel and corners, angles modulo 90 degrees), `audit_dataset.py` (it needs 'spring_constant'), the placement's symmetry disc and harmonic annulus (sized for CoPc; `symmetry_placement` takes others), the pyramid twin's dipole (it needs a charge for every atom class of a new molecule) and the environment's interpolated columns (a plain mean over the substrate region). A substrate region of more than four parts gives its smallest parts no extra column, so they drop out of the policy's substrate mean while the reference averages every pixel.
 - **Simulator loopholes we do not use.** Without noise the dwell can shrink to nothing, and `reset` returns true values for free. Every result here is under the noise model with a single reset.
 
 ## 9. Repository layout
@@ -433,14 +471,14 @@ The reference (`data/derived/reference.npz`) is built on first use. Generated da
 |---|---|
 | `ps35/fast_reader.py` | TipVoxel on an in-memory volume: identical readings, 23-34 times faster |
 | `ps35/observer.py`, `ps35/noise.py` | equations (1) and (2), column and pass fits with error bars; the noise model |
-| `ps35/instrument.py`, `ps35/drift.py` | the only door to the simulator: rules, self-calibration, moves, drift correction |
-| `ps35/pes.py`, `ps35/reference.py` | frequency shift to force and energy; the reference PES, the scores, the organizers' pipeline |
-| `ps35/strategies.py`, `ps35/lateral_model.py` | acquisition policies and the lateral Gaussian-process model |
-| `ps35/benchmark.py`, `ps35/benchmark_figure.py` | every policy under the same rules, cached runs, equal-error comparisons, figures |
-| `ps35/twin.py`, `ps35/locate_molecule.py`, `ps35/make_copc_geometry.py` | synthetic volumes with known parts; molecule placement; molecule geometry |
+| `ps35/instrument.py`, `ps35/drift.py` | the only door to the simulator: rules, self-calibration (Q from height steps or a supplied ring-down value where lateral contrast is too weak), moves, drift correction |
+| `ps35/pes.py`, `ps35/reference.py` | frequency shift to force and energy; the reference PES, the scores, the organizers' pipeline; options for other systems (a relative or given molecule mask, kernel and corners in Å, any substrate region, another top height, a stiffness for files without one) |
+| `ps35/strategies.py`, `ps35/lateral_model.py` | acquisition policies and the lateral Gaussian-process model; extra columns and the substrate curve over any substrate region |
+| `ps35/benchmark.py`, `ps35/benchmark_figure.py` | every policy under the same rules, cached runs, equal-error comparisons, figures; a generated volume's reference options in its run key |
+| `ps35/twin.py`, `ps35/locate_molecule.py`, `ps35/make_copc_geometry.py` | synthetic volumes with known parts, of CoPc or any planar molecule (`--geometry`); molecule placement for any n-fold molecule (`symmetry`, checked against the geometry); the CoPc geometry |
 | `ps35/study_apex_tail.py`, `ps35/decompose.py` | the apex-tail study and the decomposition into labelled hypotheses |
 | `ps35/env.py` | the benchmark as a step-by-step environment |
 | `ps35/audit_dataset.py`, `ps35/dynamics_probe.py`, `ps35/noise_study.py`, `ps35/study_adaptive_placement.py` | the measurements behind the plan's sections 2-5 |
 | `ps35/make_readme_figures.py`, `ps35/export_results.py` | the figures and result tables in this README |
-| `ps35/check_*.py` | one check per piece; each prints pass or fail |
+| `ps35/check_*.py` | the checks in section 6, each printing pass or fail; `check_generality.py` runs the options for other systems end to end on generated volumes |
 | `PS3.5_PLAN.md` | the research log: plan, every result, decisions and open questions |

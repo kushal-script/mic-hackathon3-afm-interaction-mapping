@@ -32,7 +32,7 @@ The full research log, with every number and where it comes from, is [PS3.5_PLAN
 | The challenge asks for | How this repository answers it | Evidence |
 |---|---|---|
 | An imaging algorithm that reconstructs the quantitative tip-sample PES | Fitted columns, a lateral model and an exact conversion give the molecule-specific energy and force at every pixel and height of a 200 x 200 x 100 lattice (0-10 Å), with substrate, tip body and apex terms kept apart | 2.1 meV rms at the closest plane on seed 1 (2.6 meV, mean of three seeds), [figure 4](#37-the-reconstruction) |
-| As few measurements as possible, in the shortest possible time | 436 columns (63,870 simulator calls) in 163 s of simulated time. Methods are compared at equal error on the same grid | 2.0-3.9 times faster than tuned step and wait in frequency shift and 1.8-4.9 times in energy; below the organizers' 5.8 meV in 163 s, where step and wait needs more than 565 s |
+| As few measurements as possible, in the shortest possible time | 436 columns (63,870 simulator calls) in 163 s of simulated time. Methods are compared at equal error on the same grid | 2.0-3.9 times faster than tuned step and wait in frequency shift and 1.8-4.9 times in energy; below the organizers' 5.8 meV in 163 s, where step and wait needs 565 s (on the coarser 2 Å grid) |
 | High statistical confidence | An explicit noise model on every reading; an error bar on every column, frequency shift and energy; coverage measured against the truth over 804 runs | frequency-shift 95% bars cover 94-98% at the median run; energy bars are conservative ([section 4.6](#46-error-bars)) |
 | Account for microscope dynamics | Equation (2) reads the true frequency shift from the PLL readout, phase and amplitude, so no waiting is needed; Q and the stage time constant are learned from readings; drift is measured from the current and corrected | [figure 2](#33-measuring-without-waiting); Q within 2-5%, time constant within 1.4%; drift velocity to 5e-5 Å/s |
 | Distinguish the contributions to the interaction potential | The substrate comes from bare-gold corner columns. Apex and tip body are separated under five labelled hypotheses with separate error components, and the method is tested on synthetic twins whose parts are known | [figure 5](#38-apex-against-bulk-tip); Gate 3 is not met: the data alone cannot fix the split, and this is reported as such |
@@ -51,7 +51,7 @@ The full research log, with every number and where it comes from, is [PS3.5_PLAN
 | Robustness: 14 cases, 3 seeds, 804 runs | below 5.8 meV near 163 s in all 8 real-volume cases with drift tracking or no drift (2.1-3.4 meV) |
 | Apex at the force minimum, full volume (median / deepest pixel) | from +6.0 / -5.2 meV (plain split) to -34.2 / -66.5 meV (on-axis point counted as apex) |
 | Spread between apex hypotheses | median 46.4 meV per pixel, set by definition, not by the measurement |
-| Error a 211 s acquisition adds to the apex | 2.6-4.8 meV rms per pixel (seed 1) |
+| Error a 211 s acquisition adds to the apex | 2.8-4.8 meV rms per pixel for hypotheses (i)-(iv), 2.6 meV for (v) (seed 1) |
 | The benchmark as an environment | 11 runs replayed step by step equal a fresh benchmark run in every field, with bit-identical columns |
 
 ## 3. The imaging algorithm, end to end
@@ -66,7 +66,7 @@ The stored volume holds the tunnelling current and the frequency shift on a 200 
 - **Frequency shift:** it spans only -7.2 to +1.9 Hz, with 0.034-0.048 Hz of noise per point.
 - **Molecule's contrast:** 60-170 times the noise at 0-1 Å, 7-15 times at 3 Å, and below the noise from about 7 Å.
 - **Current:** it peaks at 98 pA and is zero from 3 Å, so it serves to place the molecule and gauge drift.
-- **Substrate background:** -847 meV, ten times the molecule-specific -87 meV. It has to be removed, not fitted.
+- **Substrate background:** -847 meV, ten times the molecule-specific -87 meV (Sader-Jarvis integrated to 30 Å at the molecule centre; the exact conversion to 10 Å gives -95.3 meV there, [section 3.6](#36-from-frequency-shift-to-energy)). It has to be removed, not fitted.
 
 Placement from the current at the lowest planes puts the molecule at (9.939, 9.961) Å, rotated 26.90 degrees (`ps35/locate_molecule.py`). Its geometry was rebuilt from two crystal structures (`ps35/make_copc_geometry.py`, `data/copc_geometry/copc.xyz`).
 
@@ -184,7 +184,7 @@ The errors are kept apart:
 | Error | Size |
 |---|---|
 | (a) statistical, 16 sub-grids | 0.6-0.9 meV |
-| (b) acquisition, 211 s run (163 s plus a 48 s placement survey) | 2.6-4.8 meV rms per pixel |
+| (b) acquisition, 211 s run (163 s plus a 48 s placement survey) | 2.8-4.8 meV rms per pixel for the apex hypotheses (i)-(iv); 2.6 meV for (v) |
 | (c) model, from the twins | below |
 | (d) spread between hypotheses | median 46.4 meV per pixel |
 | (e) placement, 17 variants | at most 1.3 meV rms |
@@ -250,16 +250,16 @@ There is no official score, so the benchmark (`ps35/benchmark.py`) defines one.
 
 ![Error against time](figures/gate2_error_vs_time.png)
 
-On the same grid and at equal error, best variant against best variant. Step and wait was given its best wait (50 ms), and it reads thermal noise only in this noise model, so the comparison leans towards it.
+On the same grid and at equal error, best variant against best variant: the median gain over the equal-error matches on the 1 Å grid with seeds 1-3 (robustness sweep), the set quoted throughout this README and in the pipeline figure. Step and wait was given its best wait (50 ms), and it reads thermal noise only in this noise model, so the comparison leans towards it.
 
 | Case | Frequency shift | Energy |
 |---|---|---|
-| Simulator default, Q 3,000 | 3.8 times faster | 3.1 times |
-| Published Q, 10,000 | 3.4 times | 5.0 times |
-| Noisy sensor, 62 fm/√Hz | 2.1 times | 1.8 times |
+| Simulator default, Q 3,000 | 2.8 times faster | 2.4 times |
+| Published Q, 10,000 | 3.2 times | 4.9 times |
+| Noisy sensor, 62 fm/√Hz | 2.0 times | 1.8 times |
 | All 11 robustness cases with tracking or no drift | 2.0-3.9 times (median 3.1) | 1.8-4.9 times (median 2.4, 10 cases) |
 
-Every single equal-error match is above 1; the lowest are 1.27 in frequency shift and 1.11 in energy. Weighted fitted columns get below the organizers' 5.8 meV in 129 s on a 2 Å grid; step and wait needs 565 s. The figure `figures/gate2_error_vs_time_cases.png` repeats the comparison for each noise case.
+The standard suite, run first on seed 1 only but over the 0.5, 1 and 2 Å grids, gives 3.8 / 3.4 / 2.1 times in frequency shift and 3.1 / 5.0 / 1.8 times in energy for the same three cases; the two sets are not mixed. Every single equal-error match is above 1: the lowest best-against-best matches are 1.32 in frequency shift and 1.51 in energy (1.27 and 1.11 across all pairings, plain against plain, both with the noisy sensor). Weighted fitted columns get below the organizers' 5.8 meV in 129 s on a 2 Å grid; step and wait needs 565 s. The figure `figures/gate2_error_vs_time_cases.png` repeats the comparison for each noise case.
 
 ### 4.3 Every method at equal time
 

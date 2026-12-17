@@ -75,8 +75,11 @@ an agent can only spoil its own view.
 `env.setup` holds what an agent may plan with before reset, as read-only copies: bounds (a mapping of
 "x", "y", "z" to (low, high) in A), lattice (the reference lattice and its corner squares, which the
 benchmark also hands its policies), heights and max_time_s. `env.sensor` (f0_hz, stiffness_n_per_m,
-amplitude_pm) is set at reset. Reset info: reset_time_s, sensor, drift_reference. Step info: dt_s,
-n_calls, n_drift_checks; the step that ends the episode adds record, columns and episode (below).
+amplitude_pm) is set at reset. Reset info: reset_time_s, sensor, drift_reference, and damping_fallback
+when the calibration could not trust its lateral steps (instrument.DampingFallback, as a dict; the
+observation's calibration keeps its nine fields). Step info: dt_s, n_calls, n_drift_checks; the step
+that ends the episode adds record, columns and episode (below). A record carries damping_fallback
+in the same case, as benchmark.run_one's does.
 
 What an agent can still infer. The fitted heights of a column are the instrument's belief, which
 after a refused command includes the pull-back computed from the true position (the benchmark's
@@ -158,10 +161,13 @@ Worlds
                                                     to start if that reference is missing or older than its volume
                                                     (the benchmark would rebuild it under data/)
     World.generated(h5, reference_npz, **settings)  a volume made by twin.py, with a reference built for that very file
-    build_reference(h5, reference_npz)              (meta data_file checked), saved outside the project's data/; no
+    build_reference(h5, reference_npz, **options)   (meta data_file checked), saved outside the project's data/; no
                                                     drift; settings only WORLD_SETTINGS (Q, stage time constant, PLL
                                                     gains, sensor noise, temperature), never the rules' noise or
-                                                    settling; its name may not be a case's
+                                                    settling; its name may not be a case's. options: Reference.build's
+                                                    options for other systems (17 Dec). A reference with an empty mask,
+                                                    or not on the truth's lattice, is refused when the world is made;
+                                                    the truth is referred to the reference's own substrate region
 training=True refuses any world whose volume file is not a twin.py volume (checked on the file). The
 three benchmark twins (twin sphere, twin pyramid, twin pyramid tail) are allowed, but they are the
 benchmark's own test worlds: a learning experiment should train on freshly generated volumes and
@@ -219,6 +225,7 @@ except ImportError:   # older scipy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import benchmark as bm  # noqa: E402
+from lateral_model import default_corners  # noqa: E402
 from reference import PROJECT_DIR, REFERENCE_PATH, Reference  # noqa: E402
 from strategies import FittedColumns, Lattice, ModelledColumns, StepAndWait, in_corner, serpentine  # noqa: E402
 
@@ -519,7 +526,7 @@ class World:
         if data_path is None:
             volume, saved = REAL_VOLUME, Path(REFERENCE_PATH)
         else:
-            volume, saved = PROJECT_DIR / data_path, bm.TWIN_REF_DIR / (Path(data_path).stem + ".npz")
+            volume, saved = PROJECT_DIR / data_path, bm.twin_reference_path(data_path, bm.reference_options(case))
         _require_fresh(saved, volume)   # before reference_for, which would otherwise rebuild and write under data/
         truth_file = None
         if data_path is not None:
@@ -556,8 +563,15 @@ class World:
         reference = Reference.load(saved)
         if reference.meta.get("data_file") != h5.name:
             raise ValueError(f"the reference {saved} was built for {reference.meta.get('data_file')!r}, not for {h5.name!r}")
+        reference.check_masks()   # an empty mask would fail only at scoring, after the episode
         from twin import truth_path
         truth = truth_path(h5)
+        if truth.exists():
+            with np.load(truth, allow_pickle=False) as f:
+                tz = f["z"]
+            if len(tz) != len(reference.z) or not np.allclose(tz, reference.z):
+                raise ValueError(f"the truth {truth.name} is on heights to {tz[-1]:g} A, the reference {saved.name} on heights to "
+                                 f"{reference.z[-1]:g} A: build the reference with the default z_top_molecule (10 A)")
         settings = {k: float(v) for k, v in instrument_settings.items()}
         return cls(name=name or h5.stem, kind="generated", case=None, settings=dict(settings, data_path=str(h5)),
                    drifting=False, tracking=None, reference=reference, truth_file=str(truth) if truth.exists() else None)
@@ -587,18 +601,22 @@ class World:
             simulator.close()
 
     def truth_energy(self):
-        """Scoring side: the twin's true molecule-specific energy [y, x, z] on the reference lattice, or None."""
+        """Scoring side: the twin's true molecule-specific energy [y, x, z] on the reference lattice, or None; referred to
+        the reference's own substrate region (by default the corner squares, as twin.Truth.molecule_energy)."""
         if self.truth_file is None:
             return None
         if self.case is not None:
-            return bm.twin_truth_energy(bm.CASES[self.case]["data_path"])
-        key = (self.truth_file, os.path.getmtime(self.truth_file))
+            return bm.twin_truth_energy(bm.CASES[self.case]["data_path"], bm.reference_options(self.case))
+        region = self.reference.corner_mask
+        key = (self.truth_file, os.path.getmtime(self.truth_file), bm._region_digest(region))   # per region: two references of one volume
         if key not in _TRUTH:
             from twin import load_truth
             truth = load_truth(self.truth_file)
             energy = truth.molecule_energy()
             if energy.shape != self.reference.energy.shape or not np.allclose(truth.z, self.reference.z):
                 raise ValueError(f"the truth {self.truth_file} is not on the reference lattice")
+            if not default_corners(region):   # a reference with its own substrate region (17 Dec)
+                energy = truth.molecule_energy(substrate_mask=region)
             del truth
             _TRUTH.clear()
             _TRUTH[key] = energy
@@ -611,11 +629,13 @@ class World:
         return dict(range_backoffs=int(instrument.range_backoffs))
 
 
-def build_reference(h5_path, reference_path):
+def build_reference(h5_path, reference_path, **options):
     """Reference.build on a generated volume (twin.py), saved whole or not at all to `reference_path` (.npz). Refuses
     anything inside the project's data/ (the real reference, the twin references, the benchmark cache, the twins). Returns
     the path. A rebuild of a benchmark twin equals data/derived/twin_refs/ in every array taken from the data; its conversion
-    matrices differ in the last bits (2.4e-13 in to_energy), so scores differ at 1e-14 relative (check_env.py 4.1, 4.3)."""
+    matrices differ in the last bits (2.4e-13 in to_energy), so scores differ at 1e-14 relative (check_env.py 4.1, 4.3).
+    options: Reference.build's options for other systems (molecule_fraction, kernel_a, corner_a, substrate_mask, ...); a
+    reference with an empty molecule mask or substrate region is refused here, at build."""
     target = Path(reference_path).resolve()
     if target == Path(REFERENCE_PATH).resolve() or _inside(target, DATA_DIR) or _inside(target, bm.TWIN_REF_DIR) or _inside(target, bm.CACHE_DIR):
         raise ValueError(f"build_reference refuses {target}: nothing inside the project's data/ is to be written")
@@ -623,7 +643,7 @@ def build_reference(h5_path, reference_path):
         raise ValueError("the reference path must end in .npz")
     if not _generated_volume(h5_path):
         raise ValueError(f"{h5_path} was not made by {TWIN_GENERATOR}; build_reference is for generated volumes")
-    built = Reference.build(Path(h5_path))
+    built = Reference.build(Path(h5_path), **options)
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(f"{target.stem}.partial{os.getpid()}.npz")
     built.save(partial)
@@ -890,6 +910,7 @@ class TipEnv:
         reference = tracker.reference if tracker is not None else None
         info = dict(reset_time_s=self._reset_time_s, sensor=dict(vars(self.sensor)),
                     drift_reference=None if reference is None else _plain(reference))
+        info.update(bm.damping_record(instrument.calibration))   # only when calibrate() could not trust its lateral steps (17 Dec)
         self._compute["reset_s"] = time.time() - wall
         return self._observation(), info
 
@@ -1155,6 +1176,7 @@ class TipEnv:
         acquisition = dict(time_s=time_s, settle_s=settle_s, n_calls=n_calls, calibrated_q=cal.quality_factor, calibrated_tau_s=cal.tau_z,
                            compute_s=float("nan"), world=world_fields)
         record = score(self.world, parts, self._label, self._seed, acquisition)
+        record.update(bm.damping_record(cal))   # as run_one: only when calibrate() fell back (17 Dec)
         self._compute["score_s"] = time.time() - wall
         record["compute_s"] = time.time() - self._wall_reset
         e_final = float(record["energy"]["rms_closest_plane_mev"])

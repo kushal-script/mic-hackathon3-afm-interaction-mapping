@@ -25,8 +25,10 @@ Cases: three worlds that differ in noise.
 - simulator default: Q 3,000 as TipVoxel ships, sensor noise 22 fm/rtHz (the standard value);
 - published Q: Q 10,000, the value in the organizers' papers;
 - noisy sensor: Q 3,000 with 62 fm/rtHz, the noisiest sensor in the literature.
-The conventional reading carries thermal noise only in our noise model (a real loop would add
-some detector noise to it), so the comparison leans towards step and wait, not away from it.
+The conventional reading carries white thermal noise only in our noise model. A real loop
+band-limits that noise and adds detector noise, which raises the read noise with the published
+Q and the noisy sensor and lowers it with the quiet sensor and a slow PLL, so the comparison is
+not one-sided.
 
 What is compared, and how. Both methods are run on the same lateral grids with a range of
 dwell settings. On one grid they differ only in how a column is measured, so "how much faster"
@@ -96,6 +98,24 @@ Added after the first robustness run (16 Dec, reviews):
 - the energy error is also split into its offset (common to every position: the substrate curve)
   and its contrast, and new runs record the substrate curve's part of the offset
   (`energy.substrate_part_mev`) and, in drifting worlds, the miss of every column.
+
+Other systems (17 Dec; check_generality.py). None of this changes a run of the cases above:
+- a case for a generated volume may carry `reference`, the options of Reference.build (a dict:
+  molecule_fraction, kernel_a, corner_a, substrate_mask as rectangles or a nested list of
+  booleans, z_top_molecule, stiffness_n_per_m). It is a world-only key (WORLD_ONLY_KEYS): not
+  passed to the Instrument, but part of the case's entry and so of every run key. The reference
+  is built with them and saved as twin_refs/<name>_<digest>.npz (twin_reference); a case's
+  `stiffness_n_per_m`, for a file without one, is used for its reference too (reference_options).
+  This is the supported route: a reference put into _TWIN_REFERENCES by hand is refused by
+  run_one, since the run key would not hold it;
+- a reference with an empty molecule mask or substrate region, or whose lattice is not the twin
+  truth's (a z_top_molecule other than 10 A), is refused before anything is acquired
+  (reference_for, Reference.check_masks, check_truth_lattice);
+- grid_floor takes each axis's own grid, so a frame need not be square;
+- a record carries `damping_fallback` only when the calibration could not trust its lateral
+  steps (instrument.DampingFallback, damping_record; a Q that is not finite is written null);
+- a reference with its own substrate region has its truth referred to that region
+  (twin_truth_energy, kept per volume and region).
 """
 import argparse
 import hashlib
@@ -112,6 +132,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import strategies  # noqa: E402
 from reference import PROJECT_DIR, REFERENCE_PATH, Reference  # noqa: E402
+from lateral_model import default_corners  # noqa: E402
 from strategies import Lattice, grid_axis, lattice_estimate  # noqa: E402
 
 VERSION = {"StepAndWait": 2, "FittedColumns": 3, "ModelledColumns": 3}  # raise a policy's number to invalidate its cached runs when its code path changes
@@ -180,7 +201,7 @@ CASE_CAVEATS = {
     "twin pyramid": "generated without pixel noise; the three generated volumes share molecule placement, frame and sensor and differ only in the tip",
     "twin pyramid tail": "generated without pixel noise; the three generated volumes share molecule placement, frame and sensor and differ only in the tip",
 }
-WORLD_ONLY_KEYS = ("drift_tracking",)
+WORLD_ONLY_KEYS = ("drift_tracking", "reference")   # "reference": Reference.build options of a generated volume (17 Dec)
 # the wait that gives step and wait the same residual lag as 50 ms does in TipVoxel's default loop (module text); other cases: BEST_WAIT_S
 FAIR_WAIT_S = {"slow PLL": 0.1, "fast PLL": 0.035, "published Q": 0.1, "published drift": 0.1, "60x drift": 0.1}
 BEST_WAIT_S = 0.05
@@ -283,47 +304,121 @@ TWIN_REF_DIR = PROJECT_DIR / "data" / "derived" / "twin_refs"
 _TWIN_REFERENCES, _TWIN_TRUTH = {}, {}
 
 
-def twin_reference(data_path):
-    """The reference of a generated volume (data_path relative to the project root).
+def reference_options(case):
+    """The Reference.build options of a case (its 'reference' entry, with the case's stiffness_n_per_m if the entry lacks one);
+    None for the default reference, as every case of CASES has."""
+    entry = CASES[case]
+    options = dict(entry.get("reference") or {})
+    if "stiffness_n_per_m" in entry:
+        options.setdefault("stiffness_n_per_m", entry["stiffness_n_per_m"])
+    return options or None
+
+
+def _options_text(options):
+    return "" if not options else json.dumps(options, sort_keys=True)
+
+
+def _reference_key(data_path, options):
+    text = _options_text(options)
+    return str(data_path) if not text else f"{data_path} {text}"
+
+
+def twin_reference_path(data_path, options=None, suffix=".npz"):
+    """Where twin_reference saves a generated volume's reference (".json": twin_baselines' numbers): twin_refs/<name>.npz, or
+    <name>_<digest of the options>.npz with options."""
+    text = _options_text(options)
+    return TWIN_REF_DIR / (Path(data_path).stem + ("" if not text else "_" + hashlib.sha1(text.encode()).hexdigest()[:12]) + suffix)
+
+
+def twin_reference(data_path, options=None):
+    """The reference of a generated volume (data_path relative to the project root), built with Reference.build's `options`
+    (a case's 'reference' entry; none for the twins).
 
     Reference.build on that file, never Reference.get (which would replace data/derived/reference.npz). Saved as
-    data/derived/twin_refs/<name>.npz and reused while it is newer than the volume; loaded back from the saved file
-    in every case, so that each process scores against the same numbers (the real reference is stored the same way,
-    in float32). Kept in memory per process."""
-    key = str(data_path)
+    data/derived/twin_refs/<name>.npz (<name>_<digest of the options>.npz with options) and reused while it is newer than
+    the volume; loaded back from the saved file in every case, so that each process scores against the same numbers (the
+    real reference is stored the same way, in float32). Kept in memory per process."""
+    key = _reference_key(data_path, options)
     if key not in _TWIN_REFERENCES:
         source = PROJECT_DIR / data_path
-        saved = TWIN_REF_DIR / (Path(data_path).stem + ".npz")
+        saved = twin_reference_path(data_path, options)
         if saved.resolve() == Path(REFERENCE_PATH).resolve():
             raise RuntimeError("a twin's reference must never be saved over the real one")
         if not (saved.exists() and saved.stat().st_mtime >= source.stat().st_mtime):
-            built = Reference.build(source)
+            built = Reference.build(source, **(options or {}))
             TWIN_REF_DIR.mkdir(parents=True, exist_ok=True)
             partial = saved.with_name(f"{saved.stem}.partial{os.getpid()}.npz")
             built.save(partial)
             os.replace(partial, saved)   # whole or not at all, even with several processes building at once
             del built
-        _TWIN_REFERENCES[key] = Reference.load(saved)
+        loaded = Reference.load(saved)
+        loaded.benchmark_options = _options_text(options)   # what run_one checks a held reference against (_check_held_reference)
+        _TWIN_REFERENCES[key] = loaded
     return _TWIN_REFERENCES[key]
 
 
 def reference_for(case):
-    """The reference a case is scored against: the real one, or the generated volume's own."""
+    """The reference a case is scored against: the real one, or the generated volume's own (built with the case's options).
+    One with an empty molecule mask or substrate region is refused here (Reference.check_masks), before run_one acquires
+    anything (17 Dec)."""
     data_path = CASES[case].get("data_path")
-    return reference() if data_path is None else twin_reference(data_path)
+    if data_path is None and "reference" in CASES[case]:
+        raise ValueError(f"case {case!r}: reference options are for generated volumes (a 'data_path'); the real volume's reference is "
+                         "data/derived/reference.npz")
+    ref = reference() if data_path is None else twin_reference(data_path, reference_options(case))
+    ref.check_masks()
+    return ref
 
 
-def twin_truth_energy(data_path):
+def _check_held_reference(case):
+    """Refuse a reference put into _TWIN_REFERENCES by hand: its options would not be in the run key, so a cached run made with
+    another reference could be returned for it. Give them in the case's 'reference' entry instead."""
+    data_path = CASES[case].get("data_path")
+    if data_path is None:
+        return
+    options = reference_options(case)
+    held = _TWIN_REFERENCES.get(_reference_key(data_path, options))
+    if held is not None and getattr(held, "benchmark_options", None) != _options_text(options):
+        raise ValueError(f"case {case!r}: the reference held for {data_path} was not made by twin_reference with the case's options; "
+                         "give Reference.build's options in the case's 'reference' entry, so that its run keys hold them")
+
+
+def check_truth_lattice(data_path, ref):
+    """Refuse, before anything is acquired, a reference whose lattice is not that of the twin's truth (twin.LATTICE_TOP, 10 A):
+    read from the truth file's axes only. Nothing to check for a volume without a truth file."""
+    from twin import truth_path
+    path = truth_path(PROJECT_DIR / data_path)
+    if not path.exists():
+        return
+    with np.load(path, allow_pickle=False) as f:
+        x, y, z = f["x"], f["y"], f["z"]
+    if (len(x), len(y), len(z)) != (len(ref.x), len(ref.y), len(ref.z)) or not np.allclose(z, ref.z):
+        raise ValueError(f"the truth of {data_path} is on {len(z)} heights from {z[0]:g} to {z[-1]:g} A, the reference's lattice on {len(ref.z)} "
+                         f"to {ref.z[-1]:g} A (z_top_molecule {ref.meta.get('z_top_molecule')}): build the reference with the default "
+                         "z_top_molecule (10 A) to score against the truth")
+
+
+def _region_digest(mask):
+    mask = np.asarray(mask, dtype=bool)
+    return hashlib.sha1(np.packbits(mask).tobytes() + str(mask.shape).encode()).hexdigest()
+
+
+def twin_truth_energy(data_path, options=None):
     """A twin's true molecule-specific energy [y, x, z] (meV) on the reference lattice, in reference.py's convention
-    (twin.Truth.molecule_energy: zero energy and force at 10 A, corner mean subtracted). Kept in memory per process."""
-    key = str(data_path)
+    (twin.Truth.molecule_energy: zero energy and force at 10 A, corner mean subtracted). Kept in memory per process,
+    per volume and substrate region. A reference with a substrate region of its own (a case's 'reference' with corner_a or
+    substrate_mask) gets the truth referred to that region instead (17 Dec); the twins' references never do."""
+    ref = twin_reference(data_path, options)
+    key = (str(data_path), _region_digest(ref.corner_mask))
     if key not in _TWIN_TRUTH:
         from twin import load_truth
+        check_truth_lattice(data_path, ref)
         truth = load_truth(PROJECT_DIR / data_path)
         energy = truth.molecule_energy()
-        ref = twin_reference(data_path)
         if energy.shape != ref.energy.shape or not np.allclose(truth.z, ref.z):
             raise ValueError(f"the truth of {data_path} is not on the reference lattice")
+        if not default_corners(ref.corner_mask):
+            energy = truth.molecule_energy(substrate_mask=ref.corner_mask)
         _TWIN_TRUTH[key] = energy
         del truth
     return _TWIN_TRUTH[key]
@@ -454,17 +549,19 @@ def world_record(case, instrument, tracker):
     return out
 
 
-def twin_baselines(data_path):
+def twin_baselines(data_path, options=None):
     """For a generated volume: its reference against its truth, and the organizers' pipeline on its full volume against
-    its reference (the counterpart of organizers_baseline). Computed once, saved as data/derived/twin_refs/<name>.json."""
-    saved = TWIN_REF_DIR / (Path(data_path).stem + ".json")
+    its reference (the counterpart of organizers_baseline). Computed once, saved as data/derived/twin_refs/<name>.json
+    (<name>_<digest>.json with reference options, the pipeline then averaging the reference's own substrate region)."""
+    text = _options_text(options)
+    saved = twin_reference_path(data_path, options, ".json")
     source = PROJECT_DIR / data_path
     if saved.exists() and saved.stat().st_mtime >= source.stat().st_mtime:
         return json.loads(saved.read_text())
     from reference import load_volume, organizers_pipeline
     t0 = time.time()
-    ref = twin_reference(data_path)
-    truth = twin_truth_energy(data_path)
+    ref = twin_reference(data_path, options)
+    truth = twin_truth_energy(data_path, options)
     mol = ref.molecule_mask
     raw = (ref.df_raw - ref.df_raw[ref.corner_mask].mean(axis=0)) @ ref.to_energy.T
     rms = lambda v: float(np.sqrt(np.mean(np.square(v))))  # noqa: E731
@@ -472,8 +569,9 @@ def twin_baselines(data_path):
                reference_vs_truth_max_mev=float(np.max(np.abs((ref.energy - truth)[mol][:, 0]))),
                reference_vs_truth_unsmoothed_mev=rms((raw - truth)[mol][:, 0]), deepest_reference_mev=float(ref.energy[:, :, 0].min()),
                deepest_truth_mev=float(truth[:, :, 0].min()), molecule_share=float(mol.mean()))
-    _, _, z_file, volume, sensor = load_volume(source)
-    theirs = organizers_pipeline(volume, z_file, sensor)
+    _, _, z_file, volume, sensor = load_volume(source, (options or {}).get("stiffness_n_per_m"))
+    theirs = organizers_pipeline(volume, z_file, sensor) if not text else \
+        organizers_pipeline(volume, z_file, sensor, substrate_mask=None if default_corners(ref.corner_mask) else ref.corner_mask)
     del volume
     out["organizers_baseline_mev"] = rms((theirs.energy[:, :, 0] - ref.energy[:, :, 0])[mol])
     out["organizers_vs_truth_mev"] = rms((theirs.energy[:, :, 0] - truth[:, :, 0])[mol])
@@ -486,10 +584,12 @@ def twin_baselines(data_path):
 def prepare_references(jobs):
     """Build (once, in this process) the reference of every generated volume the jobs use, before the workers start,
     so that they load it instead of each building it."""
-    for data_path in sorted({CASES[job[0]]["data_path"] for job in jobs if "data_path" in CASES[job[0]]}):
+    wanted = {(CASES[job[0]]["data_path"], _options_text(reference_options(job[0]))): reference_options(job[0])
+              for job in jobs if "data_path" in CASES[job[0]]}
+    for (data_path, _), options in sorted(wanted.items()):
         t0 = time.time()
-        twin_reference(data_path)
-        info = twin_baselines(data_path)
+        twin_reference(data_path, options)
+        info = twin_baselines(data_path, options)
         print(f"reference of {data_path}: ready in {time.time() - t0:.0f} s; against its truth {info['reference_vs_truth_mev']:.3f} meV rms over "
               f"the molecule at the closest plane; the organizers' pipeline on it {info['organizers_baseline_mev']:.1f} meV", flush=True)
 
@@ -516,6 +616,17 @@ def substrate_part_mev(ref, substrate_df):
     return float(-((np.asarray(substrate_df, dtype=float) - ref.substrate_df) @ ref.to_energy.T)[0])
 
 
+def damping_record(calibration):
+    """`damping_fallback` (instrument.DampingFallback as a dict) when the calibration's damping did not come from its lateral
+    steps; otherwise nothing, so the records of every existing case keep exactly their fields."""
+    import dataclasses
+    fallback = getattr(calibration, "damping_fallback", None)
+    if fallback is None:
+        return {}
+    plain = {k: (None if isinstance(v, float) and not np.isfinite(v) else v) for k, v in dataclasses.asdict(fallback).items()}
+    return dict(damping_fallback=plain)   # a Q that is not finite (no damping fitted) is null, so the record stays standard JSON
+
+
 def run_key(case, spec, seed):
     text = json.dumps([VERSION.get(spec[0], 1), case, CASES[case], spec[0], sorted(spec[1].items()), seed], sort_keys=True)
     return hashlib.sha1(text.encode()).hexdigest()[:16]
@@ -523,11 +634,14 @@ def run_key(case, spec, seed):
 
 def run_one(case, spec, seed=1, cache_dir=CACHE_DIR):
     """Run one policy in one case and score it. Returns a plain dict; cached on disk."""
+    _check_held_reference(case)
     path = Path(cache_dir) / f"{run_key(case, spec, seed)}.json"
     if path.exists():
         return json.loads(path.read_text())
     from instrument import Instrument   # imported here: only a run needs the simulator
     ref = reference_for(case)           # the saved real reference for the standard cases, as before
+    if "data_path" in CASES[case]:
+        check_truth_lattice(CASES[case]["data_path"], ref)
     lattice = Lattice(ref.x, ref.y, ref.z, ref.corner_mask)
     policy = make_policy(spec)
     t0 = time.time()
@@ -547,8 +661,9 @@ def run_one(case, spec, seed=1, cache_dir=CACHE_DIR):
                   df=ref.score_frequency_shift(estimate.df, std_hat=estimate.std, measured_xy=estimate.measured_xy),
                   energy=energy)
     record.update(world)
+    record.update(damping_record(calibration))   # nothing unless calibrate() could not trust its lateral steps (17 Dec)
     if "data_path" in CASES[case]:
-        record["truth"] = truth_scores(ref, estimate.df, estimate.substrate_df, twin_truth_energy(CASES[case]["data_path"]))
+        record["truth"] = truth_scores(ref, estimate.df, estimate.substrate_df, twin_truth_energy(CASES[case]["data_path"], reference_options(case)))
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path.with_suffix(".npz"), **policy.last_columns)
     path.write_text(json.dumps(record, indent=1))
@@ -581,7 +696,7 @@ def rescore(case, spec, seed=1, cache_dir=CACHE_DIR):
     record.update(info=info, rescore_compute_s=time.time() - t0,
                   df=ref.score_frequency_shift(df, std_hat=std, measured_xy=measured), energy=energy)
     if "data_path" in CASES[case]:
-        record["truth"] = truth_scores(ref, df, substrate, twin_truth_energy(CASES[case]["data_path"]))
+        record["truth"] = truth_scores(ref, df, substrate, twin_truth_energy(CASES[case]["data_path"], reference_options(case)))
     path.write_text(json.dumps(record, indent=1))
     return record
 
@@ -680,14 +795,15 @@ def value(record, metric):
 
 
 def grid_floor(pitch, ref=None):
-    """What exact values on this grid would score: the part of the error that is the grid's, not the measurement's."""
+    """What exact values on this grid would score: the part of the error that is the grid's, not the measurement's.
+    The grid has its own axis along x and along y (17 Dec: before, x's served for both, which fails on a frame that is not square)."""
     ref = reference() if ref is None else ref
     lattice = Lattice(ref.x, ref.y, ref.z, ref.corner_mask)
-    axis = grid_axis(float(ref.x[0]), float(ref.x[-1]), pitch)
-    idx = [int(np.argmin(np.abs(ref.x - v))) for v in axis]
-    exact = ref.df_raw[np.ix_(idx, idx)]
-    df, _ = lattice_estimate(ref.x[idx], ref.y[idx], exact, np.zeros_like(exact), lattice)
-    measured = np.array([(a, b) for b in ref.y[idx] for a in ref.x[idx]])
+    ix = [int(np.argmin(np.abs(ref.x - v))) for v in grid_axis(float(ref.x[0]), float(ref.x[-1]), pitch)]
+    iy = [int(np.argmin(np.abs(ref.y - v))) for v in grid_axis(float(ref.y[0]), float(ref.y[-1]), pitch)]
+    exact = ref.df_raw[np.ix_(iy, ix)]
+    df, _ = lattice_estimate(ref.x[ix], ref.y[iy], exact, np.zeros_like(exact), lattice)
+    measured = np.array([(a, b) for b in ref.y[iy] for a in ref.x[ix]])
     return {"frequency shift": ref.score_frequency_shift(df, measured_xy=measured)["rms_hz"],
             "energy": ref.score_energy(df)["rms_closest_plane_mev"]}
 
@@ -1050,7 +1166,7 @@ def _baseline_mev():
 
 def _twin_info(case):
     path = CASES[case].get("data_path")
-    saved = TWIN_REF_DIR / (Path(path).stem + ".json") if path else None
+    saved = twin_reference_path(path, reference_options(case), ".json") if path else None
     return json.loads(saved.read_text()) if saved is not None and saved.exists() else None
 
 

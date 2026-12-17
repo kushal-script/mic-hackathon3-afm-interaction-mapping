@@ -20,6 +20,10 @@ Revised after the reviews (16 Dec): part 1 also checks that variants made in the
 part 2 reads only the runs of the standard and model suites (seed 1), not the runs the
 robustness view adds to the same cases.
 
+5. Other systems (added 17 Dec): the grid floors are those the report has always given; on a
+   frame that is not square they are computed with each axis's own grid; a reference with an
+   empty molecule mask is refused before anything is acquired.
+
 Part 1 makes one short run; parts 2 and 3 read the runs that benchmark.py has cached; part 4
 makes two short runs and builds (or loads) the generated volumes' references.
 Lines marked "note" report numbers to quote; they are not pass or fail.
@@ -303,6 +307,76 @@ note(f"the robustness suite: {len(robust_jobs)} runs, {acquisition / 3600:.1f} h
 todo_seeds, _, wall_seeds = bm.plan_robustness(view_jobs, 24, None, bm.load_records())
 note(f"the view with seeds {', '.join(map(str, bm.ROBUSTNESS_SEEDS))}: {len(todo_seeds)} of its {len(view_jobs)} runs not yet made, about {wall_seeds / 60:.0f} minutes on 24 "
      f"processes at the cached runs' speed")
+
+print("\n5. Other systems")
+import copy  # noqa: E402
+
+from reference import corner_mask  # noqa: E402
+
+saved_floors = json.loads((bm.CACHE_DIR / "summary.json").read_text())["floors"]
+report(info["floors"] == saved_floors,
+       "the grid floors are bit-identical to those in the cached summary.json (written before 17 Dec): "
+       + "; ".join(f"{p} A {f['frequency shift']:.4f} Hz, {f['energy']:.2f} meV" for p, f in info["floors"].items()))
+
+
+def cropped(source, rows, transpose=False):
+    """The real reference cut to its first `rows` rows (a frame that is not square), optionally with x and y swapped."""
+    out = copy.copy(source)
+    names = ("df_raw", "df", "energy", "molecule_mask")
+    for name in names:
+        setattr(out, name, getattr(source, name)[:rows])
+    out.x, out.y = source.x, source.y[:rows]
+    out.corner_mask = corner_mask((rows, len(source.x)))
+    out.meta = dict(source.meta)
+    if transpose:
+        for name in names + ("corner_mask",):
+            a = getattr(out, name)
+            setattr(out, name, np.swapaxes(a, 0, 1).copy())
+        out.x, out.y = out.y, out.x
+        out.meta["deepest_site"] = source.meta["deepest_site"][::-1]
+    out._force = None
+    return out
+
+
+wide, tall = cropped(real, 150), cropped(real, 150, transpose=True)
+floors = {p: (bm.grid_floor(p, wide), bm.grid_floor(p, tall)) for p in (2.0, 1.0)}
+worst = max(abs(a[k] / b[k] - 1) for a, b in floors.values() for k in a)
+report(wide.energy.shape[:2] == (150, 200) and worst < 1e-9,
+       f"on the real reference cut to 200 x 150 pixels, and on the same frame turned by 90 degrees (150 x 200), the grid floors agree to {worst:.0e}: "
+       + "; ".join(f"{p:g} A {a['frequency shift']:.4f} Hz, {a['energy']:.2f} meV" for p, (a, _) in floors.items()))
+del wide, tall
+import instrument as _instrument  # noqa: E402
+
+made = []
+_init = _instrument.Instrument.__init__
+
+
+def _counting_init(self, *args, **kwargs):
+    made.append(1)
+    _init(self, *args, **kwargs)
+
+
+_instrument.Instrument.__init__ = _counting_init
+twin_path = str(bm.PROJECT_DIR / bm.CASES["twin sphere"]["data_path"])
+empty = copy.copy(bm.twin_reference(bm.CASES["twin sphere"]["data_path"]))
+empty.molecule_mask = np.zeros_like(empty.molecule_mask)
+bm._TWIN_REFERENCES[twin_path] = empty
+bm.CASES["check: empty molecule mask"] = dict(data_path=twin_path)
+refused = None
+try:
+    with tempfile.TemporaryDirectory() as tmp:
+        t0 = time.time()
+        try:
+            bm.run_one("check: empty molecule mask", ("FittedColumns", dict(pitch=2.0, duration=0.25, top_share=0.0)), seed=1, cache_dir=tmp)
+        except ValueError as error:
+            refused = str(error)
+        refused_s, left = time.time() - t0, list(Path(tmp).iterdir())
+finally:
+    del bm.CASES["check: empty molecule mask"], bm._TWIN_REFERENCES[twin_path]
+    _instrument.Instrument.__init__ = _init
+report(refused is not None and "molecule mask" in refused and not made and not left,
+       f"a reference with an empty molecule mask is refused by run_one before any instrument is built ({len(made)} built, {len(left)} files written, "
+       f"{refused_s * 1e3:.0f} ms): '{(refused or '')[:80]}...'")
 
 print("\nRESULT:", "all checks passed" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

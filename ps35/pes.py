@@ -26,6 +26,11 @@ stated fraction of their error bars. Error bars on force and energy come from pr
 data covariance through the (linear) solution; they do not include the smoothing bias.
 
 Units: heights in angstrom, frequency in Hz, force gradient in N/m, force in pN, energy in meV.
+
+The sensor constants come from the data file. TipVoxel's format does not require the stiffness,
+so `Sensor.from_file` takes it as an optional argument (file_stiffness). A file without the
+resonance frequency or the oscillation amplitude is refused with a message naming the attribute
+(file_attribute).
 """
 import math
 from dataclasses import dataclass
@@ -45,11 +50,37 @@ class Sensor:
     amplitude_a: float
 
     @classmethod
-    def from_file(cls, h5_path):
+    def from_file(cls, h5_path, stiffness_n_per_m=None):
+        """Sensor constants of a TipVoxel-format file. The stiffness is the file's unless given (see file_stiffness)."""
         import h5py
         with h5py.File(h5_path, "r") as h:
-            return cls(float(h.attrs["resonance_frequency"]), float(h.attrs["spring_constant"]),
-                       float(h.attrs["oscillation_amplitude"]) / 100.0)
+            return cls(file_attribute(h.attrs, "resonance_frequency", h5_path), file_stiffness(h.attrs, stiffness_n_per_m, h5_path),
+                       file_attribute(h.attrs, "oscillation_amplitude", h5_path) / 100.0)
+
+
+def file_attribute(attrs, name, source="the data file"):
+    """A numeric attribute TipVoxel's format requires ('resonance_frequency' in Hz, 'oscillation_amplitude' in pm), as a float;
+    a ValueError naming it if the file lacks it."""
+    if name not in attrs:
+        raise ValueError(f"{source} has no {name!r} attribute, which TipVoxel's format requires")
+    return float(attrs[name])
+
+
+def file_stiffness(attrs, stiffness_n_per_m=None, source="the data file"):
+    """Cantilever stiffness in N/m: `stiffness_n_per_m` if given, else the file's 'spring_constant' attribute.
+
+    TipVoxel's documented format requires the resonance frequency and the oscillation amplitude
+    but not the stiffness, so a valid file may lack it; it must then be passed in.
+    """
+    if stiffness_n_per_m is None:
+        if "spring_constant" not in attrs:
+            raise ValueError(f"{source} has no 'spring_constant' attribute (the cantilever stiffness, N/m), which "
+                             "TipVoxel's format does not require: pass stiffness_n_per_m")
+        stiffness_n_per_m = attrs["spring_constant"]
+    value = float(stiffness_n_per_m)
+    if not (math.isfinite(value) and value > 0.0):
+        raise ValueError(f"the cantilever stiffness must be a positive number of N/m, not {stiffness_n_per_m!r}")
+    return value
 
 
 def _semicircle_nodes(n):

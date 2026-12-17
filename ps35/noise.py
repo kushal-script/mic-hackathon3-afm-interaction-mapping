@@ -27,6 +27,9 @@ Where each source enters the readings (this is what `apply` does), from the loop
 Defaults are the working assumption of the plan (section 9, assumption 1): 5 K, 22 fm/sqrt(Hz)
 (the "standard" 4 K value in the review; reported range 16-62), and Q = 10,000 from the
 organizers' papers. Pass the simulator's own Q when its dynamics use a different one.
+`from_file` reads the sensor constants from a TipVoxel-format file (with pes.py: the frequency
+and amplitude attributes are named if missing); the stiffness, which that format does not
+require, may be passed in instead (stiffness_n_per_m).
 """
 import math
 from dataclasses import dataclass
@@ -46,12 +49,22 @@ class NoiseModel:
     deflection_noise_m_per_rthz: float = 22e-15
 
     @classmethod
-    def from_file(cls, h5_path, **overrides):
-        """Sensor constants from a TipVoxel-format file; noise parameters from the defaults or `overrides`."""
+    def from_file(cls, h5_path, stiffness_n_per_m=None, **overrides):
+        """Sensor constants from a TipVoxel-format file; noise parameters from the defaults or `overrides`.
+
+        The stiffness is the file's 'spring_constant' unless given; one of the two is required (pes.file_stiffness).
+        """
         import h5py
+        try:
+            from pes import file_attribute, file_stiffness
+        except ImportError:   # noise.py imported by file path, without its folder on sys.path
+            import sys
+            from pathlib import Path
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from pes import file_attribute, file_stiffness
         with h5py.File(h5_path, "r") as h:
-            return cls(float(h.attrs["resonance_frequency"]), float(h.attrs["spring_constant"]),
-                       float(h.attrs["oscillation_amplitude"]) * 1e-12, **overrides)
+            return cls(file_attribute(h.attrs, "resonance_frequency", h5_path), file_stiffness(h.attrs, stiffness_n_per_m, h5_path),
+                       file_attribute(h.attrs, "oscillation_amplitude", h5_path) * 1e-12, **overrides)
 
     # --- spectral densities -------------------------------------------------------------
     @property

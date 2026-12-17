@@ -9,6 +9,8 @@ Usage: python -I ps35/check_noise.py [h5 path]
 3. The O(N) whitening is exact: it equals the earlier phase-only transform when there is no
    thermal noise, and it whitens a dense covariance built independently.
 4. A column fitted under the full model has error bars that cover the truth about 95% of the time.
+5. NoiseModel.from_file takes the stiffness from the file or as an argument, and asks for it by
+   name when the file lacks it (TipVoxel's format does not require it).
 """
 import math
 import os
@@ -110,6 +112,26 @@ if os.path.exists(data):
               f"error at the closest plane {np.mean(at0):.3f} Hz, 95% bands cover {cover:.0%} (accept 90-99%)")
 else:
     print("   skipped: data file not found")
+
+print("\n5. Sensor constants from a file without 'spring_constant'")
+import tempfile  # noqa: E402
+
+import h5py  # noqa: E402
+with tempfile.TemporaryDirectory() as folder:
+    bare = os.path.join(folder, "no_spring_constant.h5")
+    with h5py.File(bare, "w") as h:   # the attributes TipVoxel's format requires, and no stiffness
+        h.attrs.update(resonance_frequency=F0, resonance_frequency_unit="Hz", oscillation_amplitude=40.0, oscillation_amplitude_unit="pm")
+    try:
+        NoiseModel.from_file(bare)
+        message = ""
+    except ValueError as error:
+        message = str(error)
+    given = NoiseModel.from_file(bare, stiffness_n_per_m=K, quality_factor=3000.0)
+    good = ("'spring_constant'" in message and "stiffness_n_per_m" in message and given.stiffness_n_per_m == K
+            and math.isclose(given.thermal_density, m3.thermal_density, rel_tol=1e-12))
+    ok &= good
+    print(f"   {'ok  ' if good else 'FAIL'} refused with a message naming the attribute; with stiffness_n_per_m={K:g} it gives the "
+          f"same model as the constants above (thermal density {given.thermal_density * 1e3:.3f} mHz/rtHz at Q 3,000)")
 
 print("\nRESULT:", "all checks passed" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

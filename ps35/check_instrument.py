@@ -9,12 +9,19 @@ Usage: python -I ps35/check_instrument.py
 3. Columns: with the calibrated values (not the true ones), a 10 A column taken in 0.5 s is
    within 0.05 Hz of the truth overall and within 0.1 Hz at the closest plane.
 4. Passes: per-pixel error bars of a constant-height pass cover the truth 90-98% of the time.
+5. The damping's reliability test: it passes on every calibration of part 2 and adds nothing to
+   them. On a small file written here in TipVoxel's documented format, without the optional
+   'spring_constant' attribute and with almost no lateral contrast, the file opens only with the
+   stiffness passed in; the test then fails, and height steps recover Q within 5% (three seeds),
+   or a supplied ring-down Q is used without any further reading.
 
 The truth is read here, on the scoring side, from the data file. The instrument never sees it.
 """
+import inspect
 import math
 import os
 import sys
+import tempfile
 
 import numpy as np
 
@@ -33,6 +40,26 @@ def report(good, text):
 
 def rms(x):
     return float(np.sqrt(np.mean(np.square(x))))
+
+
+def flat_file(path, lateral_hz=0.3):
+    """A small file in TipVoxel's documented format (README "HDF5 data format", docs/Python_API.md) with no
+    'spring_constant' attribute: a smooth substrate curve and one weak bump, lateral_hz deep at the closest plane."""
+    import h5py
+    x, y, z = np.arange(41) * 0.25, np.arange(33) * 0.25, np.arange(1201) * 0.01
+    yy, xx, zz = np.meshgrid(y, x, z, indexing="ij")
+    bump = np.exp(-((xx - 5.0) ** 2 + (yy - 4.0) ** 2) / 4.0)
+    df = (-3.0 * np.exp(-zz / 2.5) - lateral_hz * bump * np.exp(-zz / 0.8)).astype(np.float32)
+    current = (0.1 * bump * np.exp(-2.2 * zz)).astype(np.float32)
+    with h5py.File(path, "w") as h:
+        for name, value in (("x", x), ("y", y), ("z", z), ("Current", current), ("FrequencyShift", df)):
+            h[name] = value
+        for channel, sigma in (("Current", 1e-4), ("FrequencyShift", 0.03)):
+            h[f"Noise/{channel}/zMeasured"] = np.array([0.0, 6.0, 12.0])
+            h[f"Noise/{channel}/sigmaMeasured"] = np.full(3, sigma)
+        h.attrs.update(axis_order="y, x, z", data_description="Clean continuous Current and Frequency Shift (check_instrument.py)",
+                       resonance_frequency=25000.0, resonance_frequency_unit="Hz", oscillation_amplitude=50.0,
+                       oscillation_amplitude_unit="pm")
 
 
 with MemoryReader(DATA_PATH) as truth:
@@ -79,6 +106,7 @@ with MemoryReader(DATA_PATH) as truth:
                                                     pll_ki_hz_per_rad_s=450.0),
               "Q 5,000, 25 ms, weaker PLL": dict(quality_factor=5_000.0, z_settling_tau_s=0.025, pll_kp_hz_per_rad=6.0,
                                                  pll_ki_hz_per_rad_s=200.0)}
+    tests, calls = [], set()   # part 5: each calibration's reliability evidence (instrument side) and its call count
     for label, world in worlds.items():
         worst = dict(q=0.0, tau=0.0, phase=0.0, thermal=0.0)
         cost = 0.0
@@ -86,6 +114,8 @@ with MemoryReader(DATA_PATH) as truth:
             with Instrument(seed=seed, **world) as inst:
                 inst.start(0.5, 0.5)
                 cal = inst.calibrate()
+                tests.append((*inst._damping_test, cal.damping_fallback))
+                calls.add(inst.n_calls)
                 true = inst._world_sim.get_settings()   # scoring side only
                 model = inst._world_noise
                 worst["q"] = max(worst["q"], abs(cal.quality_factor / true.quality_factor - 1))
@@ -134,6 +164,53 @@ with MemoryReader(DATA_PATH) as truth:
             report(0.90 <= cover <= 0.98,
                    f"{label}: per-pixel RMS error {rms(e):.3f} Hz, mean error bar {np.mean(res.std_hz):.3f} Hz, "
                    f"95% bands cover {cover:.0%} (accept 90-98%); {res.t_end - res.t_start:.2f} s for {len(rows)} pixels")
+
+    print("\n5. The damping's reliability test (calibrate: max_rel_se, min_step_hz) and its fallbacks")
+    limits = inspect.signature(Instrument.calibrate).parameters
+    max_rel, min_step = limits["max_rel_se"].default, limits["min_step_hz"].default
+    n_standard = min(calls)
+    report(all(r <= max_rel and c >= min_step and f is None for r, c, f in tests) and len(calls) == 1,
+           f"part 2's nine calibrations passed: relative error of the damping at most {max(t[0] for t in tests):.3f} (limit {max_rel:g}), "
+           f"fitted step at least {min(t[1] for t in tests):.1f} Hz (limit {min_step:g} Hz); no fallback, {n_standard} calls each")
+
+with tempfile.TemporaryDirectory() as folder:
+    flat = os.path.join(folder, "flat.h5")
+    flat_file(flat)
+    try:
+        Instrument(flat, seed=1).close()
+        message = ""
+    except ValueError as error:
+        message = str(error)
+    with Instrument(flat, seed=1, stiffness_n_per_m=1800.0) as inst:
+        opened = inst.stiffness_n_per_m == 1800.0 and inst._world_noise.stiffness_n_per_m == 1800.0
+    report("'spring_constant'" in message and "stiffness_n_per_m" in message and opened,
+           "a file in TipVoxel's format without 'spring_constant' is refused with a message naming it, and opens with "
+           "stiffness_n_per_m=1800")
+    found = []   # (fallback, calibrated Q, true Q) per seed
+    for seed in (1, 2, 3):
+        with Instrument(flat, seed=seed, stiffness_n_per_m=1800.0) as inst:
+            inst.start(5.0, 4.0)
+            cal = inst.calibrate()
+            found.append((cal.damping_fallback, cal.quality_factor, inst._world_sim.get_settings().quality_factor))   # true Q: scoring side
+    fbs = [f for f, _, _ in found]
+    if all(f is not None and f.source == "height steps" for f in fbs):
+        worst = max(abs(q / q_true - 1) for _, q, q_true in found)
+        report(worst <= 0.05 and all(f.reliable for f in fbs),
+               f"almost no lateral contrast (lateral steps: relative error {min(f.lateral_rel_se for f in fbs):.2f}-"
+               f"{max(f.lateral_rel_se for f in fbs):.2f}, fitted step {min(f.step_contrast_hz for f in fbs):.2f}-"
+               f"{max(f.step_contrast_hz for f in fbs):.2f} Hz): flagged, and height steps recover Q within {worst:.1%} (accept 5%; "
+               f"their relative error, the fit's own doubled, at most {max(f.height_rel_se for f in fbs):.3f}), three seeds; "
+               f"{np.mean([f.time_s for f in fbs]):.1f} s more")
+    else:
+        report(False, f"almost no lateral contrast: not flagged and recovered by height steps ({[None if f is None else f.source for f in fbs]})")
+    with Instrument(flat, seed=1, stiffness_n_per_m=1800.0, ring_down_q=3100.0) as inst:
+        inst.start(5.0, 4.0)
+        cal = inst.calibrate()
+        fb = cal.damping_fallback
+        report(fb is not None and fb.source == "ring-down" and abs(cal.quality_factor - 3100.0) < 1e-6 and fb.time_s == 0.0
+               and inst.n_calls == n_standard,
+               f"with ring_down_q=3100 that Q is used instead (calibrated Q {cal.quality_factor:.1f}), with no further reading "
+               f"({inst.n_calls} calls, as when the test passes)")
 
 print("\nRESULT:", "all checks passed" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

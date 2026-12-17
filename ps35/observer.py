@@ -295,7 +295,7 @@ def fit_curve(t, drive, phi, r, gamma, t_fine, z_fine, sample_index, z_max,
     return CurveFit(theta[:n_basis], cov, z_max, n_basis, z0)
 
 
-def calibrate_gamma(t, drive, phi, r, segment_ends, sigma_phi=None, sigma_f=None, gamma0=0.0):
+def calibrate_gamma(t, drive, phi, r, segment_ends, sigma_phi=None, sigma_f=None, gamma0=0.0, return_shifts=False):
     """Estimate g = pi f0 / Q from steps of the true shift at a fixed height.
 
     The readings come from visiting several lateral positions while the stage height is
@@ -306,7 +306,9 @@ def calibrate_gamma(t, drive, phi, r, segment_ends, sigma_phi=None, sigma_f=None
 
     which is linear in the segment shifts and in g. Each step leaves a phase transient whose
     integral is what multiplies g, while the unknown shifts only add straight-line pieces, so g
-    is well separated. Returns (g, standard error); absolute when sigma_phi is given.
+    is well separated. Returns (g, standard error); absolute when sigma_phi is given. With
+    `return_shifts`, also the fitted shift of every segment (Hz), whose steps say how strong the
+    excitation was: g is poorly fixed when they are small (instrument.Instrument.calibrate).
     """
     t = np.asarray(t, dtype=float)
     n = len(t)
@@ -331,6 +333,8 @@ def calibrate_gamma(t, drive, phi, r, segment_ends, sigma_phi=None, sigma_f=None
         g = max(float(theta[-2]), 0.0)
     if sig is None:
         cov = cov * float(np.sum((a @ theta - yw) ** 2)) / max(n - design.shape[1], 1)
+    if return_shifts:
+        return g, float(np.sqrt(cov[-2, -2])), theta[:-2].copy()
     return g, float(np.sqrt(cov[-2, -2]))
 
 
@@ -360,7 +364,10 @@ def calibrate_dynamics(t, drive, phi, r, z_start, commands, dwells, z_max, sigma
       disagree, which separates it from the time constant; needs at least three legs.
     - One leg alone cannot fix g, because any function of time can be absorbed into the unknown
       curve. Two directions can, but only loosely, so pass `gamma` from `calibrate_gamma` when
-      it is available.
+      it is available. Repeated height steps at the closest plane followed by a few legs fix g
+      well even where there is no lateral contrast: the legs pin the time constant, and once the
+      stage has settled after a step only g can account for the rest of the loop's transient
+      (Instrument.calibrate, damping fallback).
     Returns a DynamicsFit. Its curve is df_eq against true height, in the frame of the approach.
     """
     t = np.asarray(t, dtype=float)

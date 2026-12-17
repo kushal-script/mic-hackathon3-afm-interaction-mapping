@@ -9,6 +9,8 @@ Usage: python -I ps35/check_pes.py
 3. With noise on the frequency shift, the error bars on the energy cover the truth.
 4. End to end on the simulator: a column measured by the instrument layer and converted,
    against the conversion of the true, noise-free column.
+5. Sensor constants from a file: the stiffness, which TipVoxel's format does not require, is the
+   file's by default, may be passed in, and is asked for by name when the file lacks it.
 """
 import math
 import os
@@ -127,6 +129,26 @@ with MemoryReader(DATA_PATH) as truth, Instrument(seed=5) as inst:
         report(cover >= 0.85, f"{label}: reference energy at the closest plane {ref.energy_mev(0.0)[0]:8.1f} meV "
                f"(Sader-Jarvis {e_sj[0]:8.1f}); measured columns are off by {np.sqrt(np.mean(errs ** 2)):.1f} meV RMS over 0-6 A, "
                f"{np.sqrt(np.mean(errs[:, 0] ** 2)):.1f} meV at the closest plane; error bars cover {cover:.0%} (accept 85% or more)")
+
+print("\n5. Sensor constants from a file")
+import tempfile  # noqa: E402
+
+import h5py  # noqa: E402
+with tempfile.TemporaryDirectory() as folder:
+    bare = os.path.join(folder, "no_spring_constant.h5")
+    with h5py.File(bare, "w") as h:   # the attributes TipVoxel's format requires, and no stiffness
+        h.attrs.update(resonance_frequency=25000.0, resonance_frequency_unit="Hz", oscillation_amplitude=50.0, oscillation_amplitude_unit="pm")
+    try:
+        Sensor.from_file(bare)
+        message = ""
+    except ValueError as error:
+        message = str(error)
+    given = Sensor.from_file(bare, stiffness_n_per_m=1800.0)
+    report("'spring_constant'" in message and "stiffness_n_per_m" in message and given == Sensor(25000.0, 1800.0, 0.5)
+           and Sensor.from_file(DATA_PATH) == real and real.stiffness_n_per_m == 2080.0
+           and Sensor.from_file(DATA_PATH, stiffness_n_per_m=1500.0).stiffness_n_per_m == 1500.0,
+           f"the real file's stiffness by default ({real.stiffness_n_per_m:g} N/m) or the one passed in; a file without "
+           f"'spring_constant' is refused with a message naming it, and opens with stiffness_n_per_m: {given}")
 
 print("\nRESULT:", "all checks passed" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

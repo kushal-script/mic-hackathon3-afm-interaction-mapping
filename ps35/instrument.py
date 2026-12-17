@@ -30,6 +30,18 @@ comes from `set_drift_reference()` (a small patch of the current image, recorded
 `calibrate` also estimates vertical drift from its height legs. Until a drift is measured to
 be significant, no correction is applied.
 
+Damping. `calibrate` takes Q from lateral steps at the closest plane, which needs lateral contrast
+there. It then tests the result: if the fit's own relative error on the damping exceeds
+`max_rel_se`, or the fitted step between the two scouted positions is below `min_step_hz`, Q is
+taken instead from `ring_down_q` (an Instrument argument: a Q measured separately, as a ring-down
+would) or, failing that, from height steps at the closest plane. The result then carries
+`Calibration.damping_fallback`, which says why and how; it is None whenever the test passes, and
+the calibration is then exactly what it was before the test existed.
+
+Sensor. The stiffness is read from the file's 'spring_constant' attribute, which TipVoxel's format
+does not require; for a file without it, pass `stiffness_n_per_m`. The current noise comes from
+the file's Noise/Current profile; a file without one opens only with noise=False.
+
 World side and algorithm side are kept apart in the code: attributes starting with `_world`
 hold the simulator and the true noise model and are used only to produce readings.
 """
@@ -47,13 +59,30 @@ from noise import NoiseModel  # noqa: E402
 from TipVoxel_1_1 import DataToolError  # noqa: E402  (importable once fast_reader has set the path)
 from observer import (calibrate_dynamics, calibrate_gamma, fit_curve, fit_pixels, glide_commands,  # noqa: E402
                       stage_path)
+from pes import file_stiffness  # noqa: E402
 
+HEIGHT_STEP_SE_SCALE = 2.0      # the height steps' damping error is the fit's own times this (calibrate's docstring)
 REGISTRATION_SCALE_ERROR = 0.08  # a registered shift is right to about 8% of its size (check_drift.py, part 1)
 PIXEL_TIME_S = 6.9e-3  # averaging time assumed for the file's current-noise profile (512 x 512 image in 30 min)
 
 
 class RuleViolation(RuntimeError):
     """An algorithm asked for something the rules do not allow."""
+
+
+@dataclass(frozen=True)
+class DampingFallback:
+    """Why the damping from the lateral steps was not used, and what was used instead (Calibration.damping_fallback)."""
+    reason: str                 # which part of the reliability test failed
+    lateral_q: float            # Q from the lateral steps (inf when their damping came out as zero)
+    lateral_rel_se: float       # its gamma_se / gamma
+    step_contrast_hz: float     # median fitted frequency-shift step between the two scouted positions
+    source: str                 # where Q came from: "ring-down" (Instrument's ring_down_q), "height steps", or "lateral steps"
+    reliable: bool              # whether the Q used passed the test (a ring-down Q is taken as exact)
+    height_q: float = float("nan")         # Q from the height steps, when they were taken
+    height_rel_se: float = float("nan")    # its relative error: the fit's own times HEIGHT_STEP_SE_SCALE
+    height_step_hz: float = float("nan")   # fitted frequency-shift difference between the two heights stepped between
+    time_s: float = 0.0                    # acquisition time the height steps added
 
 
 @dataclass(frozen=True)
@@ -67,6 +96,9 @@ class Calibration:
     time_s: float           # acquisition time the calibration cost
     drift_z: float = 0.0    # vertical drift seen in the height legs, A/s
     drift_z_se: float = float("inf")
+    # Not a dataclass field, so that the nine fields above, and every record and observation built from them, are
+    # unchanged: None unless the damping from the lateral steps failed its reliability test (then a DampingFallback).
+    damping_fallback = None
 
 
 @dataclass(frozen=True)
@@ -139,23 +171,49 @@ class PassResult:
 
 class Instrument:
     def __init__(self, data_path=None, *, seed=0, noise=True, temperature_k=5.0, deflection_noise_m_per_rthz=22e-15,
-                 lateral_settle_s="auto", scan_speed_limit_a_per_s=20.0, max_call_s=2.5e-3, **simulator_settings):
+                 lateral_settle_s="auto", scan_speed_limit_a_per_s=20.0, max_call_s=2.5e-3, stiffness_n_per_m=None,
+                 ring_down_q=None, **simulator_settings):
         """`simulator_settings` go to TipVoxel's Simulator (quality_factor, z_settling_tau_s, PLL gains, drift).
 
         lateral_settle_s: hold after each lateral jump. "auto" is three stage time constants as
         calibrated (45 ms before calibration); 0 gives the simulator's own rule of free jumps.
         scan_speed_limit_a_per_s: within a pass, neighbouring pixels visited slower than this
         count as continuous scanning and need no settling hold.
+        stiffness_n_per_m: the cantilever stiffness, for a file without a 'spring_constant'
+        attribute (TipVoxel's format does not require one); by default the file's value.
+        ring_down_q: a quality factor measured separately, as a ring-down would. It is used only if
+        the damping from calibrate()'s lateral steps fails its reliability test, and then in place
+        of the height-step fallback.
         """
         import h5py
+        if ring_down_q is not None:
+            try:
+                good = math.isfinite(float(ring_down_q)) and float(ring_down_q) > 0.0
+            except (TypeError, ValueError):
+                good = False
+            if not good:
+                raise ValueError(f"ring_down_q must be a positive number (a quality factor), not {ring_down_q!r}")
         path = DATA_PATH if data_path is None else data_path
         self._world_sim = FastSimulator(path, **simulator_settings)
-        settings = self._world_sim.get_settings()
-        self._world_noise = (NoiseModel.from_file(path, quality_factor=settings.quality_factor, temperature_k=temperature_k,
-                                                  deflection_noise_m_per_rthz=deflection_noise_m_per_rthz) if noise else None)
-        with h5py.File(path, "r") as h:
-            self._world_current_noise = (h["Noise/Current/zMeasured"][...], h["Noise/Current/sigmaMeasured"][...])
-            self.stiffness_n_per_m = float(h.attrs["spring_constant"])
+        try:
+            settings = self._world_sim.get_settings()
+            self._world_noise = (NoiseModel.from_file(path, stiffness_n_per_m=stiffness_n_per_m, quality_factor=settings.quality_factor,
+                                                      temperature_k=temperature_k, deflection_noise_m_per_rthz=deflection_noise_m_per_rthz)
+                                 if noise else None)
+            with h5py.File(path, "r") as h:
+                if "Noise/Current/zMeasured" in h and "Noise/Current/sigmaMeasured" in h:
+                    self._world_current_noise = (h["Noise/Current/zMeasured"][...], h["Noise/Current/sigmaMeasured"][...])
+                elif noise:
+                    raise ValueError(f"{path} has no current-noise profile (datasets Noise/Current/zMeasured and sigmaMeasured), which "
+                                     "the instrument's noise needs; TipVoxel requires it only for noise simulation: add it, or use noise=False")
+                else:
+                    self._world_current_noise = None
+                self.stiffness_n_per_m = file_stiffness(h.attrs, stiffness_n_per_m, path)
+        except BaseException:
+            self._world_sim.close()
+            raise
+        self._ring_down_q = None if ring_down_q is None else float(ring_down_q)
+        self._damping_test = None            # (gamma_se / gamma, step contrast in Hz) of the last calibration's lateral steps
         meta = self._world_sim.get_metadata()
         self.f0_hz = float(meta["resonance_frequency"])
         self.amplitude_pm = float(meta["oscillation_amplitude"])
@@ -318,7 +376,8 @@ class Instrument:
         t, _, drive, phase, amp, cur = self._arrays(i0)
         return t, drive, phase, amp, cur
 
-    def calibrate(self, static_s=0.3, leg_s=0.25, legs=5, call_s=1e-3, scout_s=0.02, grid=4, step_s=0.15, steps=10):
+    def calibrate(self, static_s=0.3, leg_s=0.25, legs=5, call_s=1e-3, scout_s=0.02, grid=4, step_s=0.15, steps=10,
+                  max_rel_se=0.1, min_step_hz=0.6, fallback_steps=20, fallback_step_s=0.2, fallback_height=10.0):
         """Estimate noise levels, the sensor's damping and the stage time constant from readings alone.
 
         Must be the first thing after start(), while the stage is still exactly where it was
@@ -338,10 +397,32 @@ class Instrument:
         recovers Q and the time constant to about 1-2% (check_instrument.py). The legs also give
         the vertical drift velocity, because drift makes successive legs in the same direction
         disagree; it is handed to the drift tracker as a first estimate.
+
+        Part 3 needs lateral contrast at the closest plane. Its damping is not used if its relative
+        standard error exceeds `max_rel_se` or the median fitted step between the two positions is
+        below `min_step_hz`. Measured over 132 calibrations of the CoPc file in every benchmark and
+        check world, its three twins and a pentacene test volume: at most 0.026 and at least 2.5 Hz
+        (twin sphere, the weakest: 0.0258 and 2.47 Hz over 40 seeds). On a single gold adatom (16
+        calibrations, Q 3,000 and 10,000): 0.37-4.2 (or no damping at all) and 0.005-0.17 Hz. The
+        limits sit about four times from both. Q then comes from the instrument's `ring_down_q` if
+        one was given; otherwise from `fallback_steps` height steps of `fallback_height` at the
+        closest plane, `fallback_step_s` each, followed by four legs, all fitted at once with the
+        damping free (observer.calibrate_dynamics; 5 s more, which strategies.CALIBRATION_S does not
+        count). On the adatom that Q is 2.2% high on average, 2.9% rms and at most 4.8% off at
+        Q 3,000 (12 seeds), and 3.2% rms, at most 4.8%, at Q 10,000 (4 seeds); the fit's own error
+        is 1.8 and 1.2 times smaller than that, so it is doubled (HEIGHT_STEP_SE_SCALE: 3.2% and 5.3%
+        at the median, the errors seen 0.9 and 0.6 times that, rms) before it is compared with the
+        lateral steps', tested against `max_rel_se` and returned as gamma_se. A Q error matters: on
+        the adatom (the lateral model, 1 A) each 1% of Q costs about 0.4 meV of energy error.
+        `fallback_steps=0` leaves Q from the lateral steps, flagged. Either way the result carries a
+        DampingFallback (`damping_fallback`). When the test passes nothing is added: no readings, no
+        random draws, the same numbers. `steps` must be at least 2.
         """
         self._require(calibrated=False)
         if self.calibration is not None or self.n_calls:
             raise RuleViolation("calibrate() must come directly after start().")
+        if int(steps) < 2:
+            raise ValueError(f"calibrate() needs at least 2 lateral steps (steps={steps!r}): the damping test compares successive steps")
         z_start, z_lo = self._z_cmd, self.bounds["z"][0]
         for _ in range(int(round(static_s / call_s))):
             self._measure(self._x, self._y, z_start, call_s)
@@ -396,8 +477,18 @@ class Instrument:
             ends.append(len(self._t) - 1 - i_steps)
         st = self._arrays(i_steps)
         st_sig = sigmas(st[1], st[4])
-        gamma, gamma_se = calibrate_gamma(st[0], st[2], st[3], st[4], ends, sigma_phi=st_sig[0], sigma_f=st_sig[1],
-                                          gamma0=20.0)
+        gamma, gamma_se, shifts = calibrate_gamma(st[0], st[2], st[3], st[4], ends, sigma_phi=st_sig[0], sigma_f=st_sig[1],
+                                                  gamma0=20.0, return_shifts=True)
+        rel_se = gamma_se / gamma if gamma > 0.0 else float("inf")
+        contrast = float(np.median(np.abs(np.diff(shifts))))
+        self._damping_test = (rel_se, contrast)
+        fallback = None
+        if not (rel_se <= max_rel_se and contrast >= min_step_hz):
+            reason = (f"lateral steps: relative error of the damping {rel_se:.3g} (limit {max_rel_se:g}), "
+                      f"fitted step {contrast:.3g} Hz (limit {min_step_hz:g} Hz)")
+            gamma, gamma_se, fallback = self._damping_fallback(
+                reason, gamma, gamma_se, rel_se, contrast, low, z_start, z_lo, (up, down), call_s, sigmas, max_rel_se,
+                fallback_steps, fallback_step_s, fallback_height)
 
         # 4. stage time constant, with the damping known
         sent = self._zc[i_legs + 1:i_legs + 1 + len(commands)]  # as sent, after any edge back-off
@@ -406,6 +497,8 @@ class Instrument:
         tau = dyn.tau
         self.calibration = Calibration(gamma, math.pi * self.f0_hz / gamma if gamma > 0 else float("inf"), tau,
                                        phase_density, thermal_density, gamma_se, self.elapsed_s, dyn.drift_z, dyn.drift_z_se)
+        if fallback is not None:
+            object.__setattr__(self.calibration, "damping_fallback", fallback)
         stage = z_start
         for cmd, dw in zip(self._zc[1:], self._dwell[1:]):  # where the stage is now, from every command sent
             stage = cmd + (stage - cmd) * math.exp(-dw / tau)
@@ -414,6 +507,46 @@ class Instrument:
         self._refresh_compensation()
         self.log.append(dict(move="calibrate", x=self._x, y=self._y, t0=0.0, t1=self.elapsed_s))
         return self.calibration
+
+    def _damping_fallback(self, reason, gamma, gamma_se, rel_se, contrast, xy, z_start, z_lo, legs, call_s, sigmas, max_rel_se,
+                          n_steps, step_s, height):
+        """Part 3 of calibrate() failed its reliability test: Q from the ring-down value, else from height steps.
+
+        The height steps are taken at `xy`, the scouted position with the most negative frequency shift: from
+        the closest plane up by `height` and back, `n_steps` times (rounded up to an even number), then up, down,
+        up and down over the full range, as one sequence. In it the legs fix the time constant and the curve, and
+        after every step, once the stage has settled, the loop's remaining transient fixes the damping.
+        Returns (gamma, gamma_se, DampingFallback)."""
+        lateral_q = math.pi * self.f0_hz / gamma if gamma > 0.0 else float("inf")
+        record = dict(reason=reason, lateral_q=lateral_q, lateral_rel_se=rel_se, step_contrast_hz=contrast)
+        if self._ring_down_q is not None:
+            return math.pi * self.f0_hz / self._ring_down_q, 0.0, DampingFallback(source="ring-down", reliable=True, **record)
+        if n_steps <= 0:
+            return gamma, gamma_se, DampingFallback(source="lateral steps", reliable=False, **record)
+        t0 = self.elapsed_s
+        h = min(float(height), z_start - z_lo)
+        per_step = max(1, int(round(step_s / call_s)))
+        commands = []
+        for k in range(n_steps + n_steps % 2):
+            commands += [z_lo + h if k % 2 == 0 else z_lo] * per_step
+        up, down = legs
+        commands += up + down + up + down
+        dwells = [call_s] * len(commands)
+        i0 = len(self._t) - 1
+        stage = self._zc[-1]   # settled: the closest plane has been commanded for the whole of part 3
+        for cmd, dw in zip(commands, dwells):
+            self._measure(xy[0], xy[1], cmd, dw)
+        seq = self._arrays(i0)
+        sig = sigmas(seq[1], seq[4])
+        fit = calibrate_dynamics(seq[0], seq[2], seq[3], seq[4], stage, self._zc[i0 + 1:], dwells, z_start,
+                                 sigma_phi=sig[0], sigma_f=sig[1], gamma=None, fit_drift=True)
+        height_se = HEIGHT_STEP_SE_SCALE * fit.gamma_se   # the fit's own error understates the scatter of Q (calibrate's docstring)
+        height_rel = height_se / fit.gamma if fit.gamma > 0.0 else float("inf")
+        record.update(height_q=math.pi * self.f0_hz / fit.gamma if fit.gamma > 0.0 else float("inf"), height_rel_se=height_rel,
+                      height_step_hz=float(abs(fit.curve(z_lo)[0] - fit.curve(z_lo + h)[0])), time_s=self.elapsed_s - t0)
+        if height_rel < rel_se:
+            return fit.gamma, height_se, DampingFallback(source="height steps", reliable=height_rel <= max_rel_se, **record)
+        return gamma, gamma_se, DampingFallback(source="lateral steps", reliable=False, **record)
 
     def _go_lateral(self, x, y):
         """A lateral jump, followed by the settling hold (counted in settle_s)."""

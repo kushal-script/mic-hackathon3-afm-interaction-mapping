@@ -1,5 +1,5 @@
 1. Build, save, load
-   ok   built in 0.9 s; saved (43 MB) and loaded back, energies equal within 4e-06 meV
+   ok   built in 1.0 s; saved (43 MB) and loaded back, energies equal within 4e-06 meV
    ok   the saved reference at data/derived/reference.npz is current: lattice 200 x 200 positions x 100 heights (0 to 10 A)
    note molecule-specific energy at the closest plane: -95.3 meV at the current maximum (9.9, 10.0), -105.8 meV at the deepest site (8.9, 8.1), -49.3 meV on a repulsive lobe
    note substrate energy at the closest plane -861.9 meV (zero at 30 A); 'over the molecule' is 66% of the frame
@@ -41,22 +41,33 @@
    ok   accuracy baseline: on the full volume their energy at the closest plane differs from the reference by 5.8 meV rms over the molecule (theirs is shallower by 5.1 meV on average)
    note cut at 10 A like the reference, their pipeline differs by 3.8 meV rms (shallower by 3.4): this part is the method (Sader-Jarvis, and the kernel at the closest planes); the rest is the range above 10 A
 
+7. Options for other systems
+   ok   kernel 0.5 A and corner squares 1.0 A, the CoPc grid's 5 and 10 pixels: every array bit-identical to the default build; the meta adds only {'kernel_a': 0.5, 'corner_a': 1.0}
+   ok   the default's own molecule mask and corner squares given as user masks: every array bit-identical, recorded as user masks in the meta; the pixel noise is then read over the given region (0.026 Hz at 0 A, against 0.026 over the 15-pixel noise squares)
+   ok   relative mask, 0.2 of the deepest closest-plane energy: below -21.16 meV, 65% of the frame (the absolute -20 meV: 66%); energies unchanged
+   ok   the options round-trip through save and load (settings: below 0.2 of the deepest closest-plane energy (-21.16 meV))
+   ok   data/derived/reference.npz, saved before the options, loads with the defaults: below -20 meV at the closest plane, kernel 5 px, corners 10 px, top 10 A
+   ok   substrate region a strip along the bottom edge (y up to 1 A, 2200 pixels, no corner square): the molecule-specific energy moves by one curve common to every position (to 2e-13 meV), +12.68 meV at the closest plane
+   note pixel noise read over that strip: 0.027 Hz at 0 A, 0.028 at 5 A (over the corner squares: 0.026 and 0.029)
+   ok   top height 12.5 A: lattice 0 to 12.5 A; the closest-plane energy over the molecule moves by -0.8 meV on average (part 3's estimate with the corners' raw curve: -0.9)
+   ok   an empty molecule mask fails at build and in score_energy with the same message: 'the molecule mask of the reference of CoPc_Current_FrequencyShift_clean.h5 is empty (user ...'
+
 RESULT: all checks passed
-        7.70 real         7.21 user         0.34 sys
-          2250326016  maximum resident set size
+       14.61 real        14.04 user         0.54 sys
+          2341961728  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-              157890  page reclaims
-                  68  page faults
+              167652  page reclaims
+                  73  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                 792  voluntary context switches
-                 202  involuntary context switches
-         69851851714  instructions retired
-         28122625112  cycles elapsed
-          2289027232  peak memory footprint
+                  39  voluntary context switches
+                 268  involuntary context switches
+        114276397973  instructions retired
+         53400992715  cycles elapsed
+          2386659560  peak memory footprint

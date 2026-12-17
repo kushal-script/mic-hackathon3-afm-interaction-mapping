@@ -16,7 +16,7 @@
   ok   twin_pyramid: the template placed at the true placement matches the truth file's atoms to 3.6e-15 A (convention; accept 1e-6)
   ok   twin_pyramid, matched template: x 10.4000 (-0.0000), y 9.5000 (+0.0000) A, angle 17.000 (+0.000) deg; residual 9.6e-09; 8/8 starts at the best (accept 0.05 A, 0.5 deg) (2 s)
   ok   twin_pyramid, mismatched template A (unit weights, kappa 0.8, gap 4.0): x 10.3969 (-0.0031), y 9.5026 (+0.0026) A, angle 17.108 (+0.108) deg; moved 0.0041 A and 0.108 deg from the matched fit; residual 0.071 (accept 0.2 A, 2 deg) (2 s)
-  ok   twin_pyramid, mismatched template B (Co 1, N 0.5, C 1.5, H 1; kappa 1.6, gap 2.5): x 10.4006 (+0.0006), y 9.4995 (-0.0005) A, angle 16.995 (-0.005) deg; moved 0.0008 A and 0.005 deg from the matched fit; residual 0.138 (accept 0.2 A, 2 deg) (4 s)
+  ok   twin_pyramid, mismatched template B (Co 1, N 0.5, C 1.5, H 1; kappa 1.6, gap 2.5): x 10.4006 (+0.0006), y 9.4995 (-0.0005) A, angle 16.995 (-0.005) deg; moved 0.0008 A and 0.005 deg from the matched fit; residual 0.138 (accept 0.2 A, 2 deg) (5 s)
   note twin_pyramid, locate() defaults (free weights, kappa 1.1, gap 3.3): x 10.4000 (-0.0000), y 9.5000 (+0.0000) A, angle 17.000 (+0.000) deg
   note twin_pyramid, mismatched template A with the 'relative' residual (weights the dim edges, where the frame cuts the pattern): x 10.4192 (+0.0192), y 9.4840 (-0.0160) A, angle 16.863 (-0.137) deg
   note twin_pyramid, template-free estimate (C4 centre, 4th-harmonic angle) at z = 0: x 10.4000 (+0.0000), y 9.5000 (+0.0000), angle 17.000 (-0.000); C4 misfit 2.3e-30
@@ -46,7 +46,7 @@
   note full range over template variants: x 0.062 A, y 0.027 A, angle 0.23 deg
   note full range over planes variants: x 0.089 A, y 0.096 A, angle 0.06 deg
   note full range over all variants: x 0.100 A, y 0.096 A, angle 0.23 deg
-  note real placement: x 9.94 +- 0.03 (template) +- 0.04 (planes 0-1 A), y 9.96 +- 0.01 +- 0.05 A, angle 26.90 +- 0.12 +- 0.03 deg (half-ranges) (65 s)
+  note real placement: x 9.94 +- 0.03 (template) +- 0.04 (planes 0-1 A), y 9.96 +- 0.01 +- 0.05 A, angle 26.90 +- 0.12 +- 0.03 deg (half-ranges) (78 s)
   note arms at z = 0 (deviation from angle + 90 k, radius): +0.70 deg / 5.62 A, +0.41 deg / 5.86 A, -0.91 deg / 5.62 A, -0.40 deg / 5.74 A
   note real gold background at z = 0 (15 x 15 corner squares): 0.993 to 1.035 pA, against the 2 pA ramp of the twin stress test above
   note plane by plane, template fit (template-free in brackets): z 0.0: (9.89, 9.98) 26.9 [(9.86, 9.96) 26.8]; z 0.2: (9.95, 9.96) 26.9 [(9.94, 9.96) 26.9]; z 0.4: (9.98, 9.94) 26.9 [(9.97, 9.94) 26.9]; z 0.6: (9.98, 9.92) 26.9 [(9.99, 9.92) 26.9]; z 0.8: (9.97, 9.89) 26.8 [(9.98, 9.90) 26.8]; z 1.0: (9.95, 9.86) 26.8 [(9.96, 9.87) 26.8]; z 1.2: (9.90, 9.83) 26.8 [(9.93, 9.85) 26.8]; z 1.4: (9.83, 9.81) 26.7 [(9.86, 9.83) 26.7]; z 1.6: (9.74, 9.78) 26.6 [(9.74, 9.77) 26.7]; z 1.8: (9.64, 9.77) 26.5 [(9.65, 9.75) 26.6]; z 2.0: (9.53, 9.77) 26.4 [(9.54, 9.75) 26.5]
@@ -60,22 +60,34 @@
   note reference.npz molecule_mask (energy at 0 A below -20 meV, 66% of the frame): centroid (10.206, 9.430)
   note existing estimates: the audit's maximum-current pixel at z = 0 (plan section 3) (9.9, 10.0), 0.06 A from this placement; reference.py's 'deepest_site' [8.9, 8.1] is the energy minimum, not a centre; no earlier angle estimate exists (the twins' 12 and 17 deg were chosen, not measured)
 
-RESULT: all checks passed (117 s)
-      117.35 real       116.76 user         1.08 sys
-           165511168  maximum resident set size
+3. Symmetry: a two-fold molecule (pentacene) placed with locate(symmetry=2)
+  ok   pentacene at 8 deg, free weights, symmetry 2: x 11.9400 (+0.0000), y 8.9400 (+0.0000) A, angle 8.000 (+0.000) deg; atoms 0.0e+00 A rms; 2/8 starts at the best (accept 0.05 A, 0.5 deg, 0.05 A) (1 s)
+  ok   pentacene at 8 deg + the real file's current noise (0.12 pA) + a 0.5-2.5 pA ramp along x, mismatched template A, symmetry 2: x 12.0186 (+0.0786), y 8.9475 (+0.0075) A, angle 7.997 (-0.003) deg; atoms 0.079 A rms (accept 0.2 A, 2 deg, 0.2 A) (1 s)
+  ok   pentacene at 53 deg, free weights, symmetry 2: x 11.9400 (+0.0000), y 8.9400 (+0.0000) A, angle 53.000 (+0.000) deg; atoms 0.0e+00 A rms; 2/8 starts at the best (accept 0.05 A, 0.5 deg, 0.05 A) (1 s)
+  ok   pentacene at 53 deg + the real file's current noise (0.12 pA) + a 0.5-2.5 pA ramp along x, mismatched template A, symmetry 2: x 11.9839 (+0.0439), y 8.9655 (+0.0255) A, angle 52.967 (-0.033) deg; atoms 0.051 A rms (accept 0.2 A, 2 deg, 0.2 A) (1 s)
+  ok   pentacene at 98 deg, free weights, symmetry 2: x 11.9400 (+0.0000), y 8.9400 (+0.0000) A, angle 98.000 (+0.000) deg; atoms 0.0e+00 A rms; 5/8 starts at the best (accept 0.05 A, 0.5 deg, 0.05 A) (1 s)
+  ok   pentacene at 98 deg + the real file's current noise (0.12 pA) + a 0.5-2.5 pA ramp along x, mismatched template A, symmetry 2: x 11.9646 (+0.0246), y 8.9362 (-0.0038) A, angle 97.991 (-0.009) deg; atoms 0.025 A rms (accept 0.2 A, 2 deg, 0.2 A) (1 s)
+  ok   pentacene with the default symmetry 4 (the CoPc setting) is refused before any fit, naming the symmetry the geometry has: 'the geometry pentacene.xyz is not 4-fold: rotated by 90 deg an atom lands 4.71 A from any atom of its element (tolerance 0.05 A). It is unchanged by rotations of 360 / n for n = 1, 2: pass symmetry=2'
+  ok   pentacene at 143 deg, free weights, symmetry 2: x 11.9400 (+0.0000), y 8.9400 (+0.0000) A, angle 143.000 (+0.000) deg; atoms 0.0e+00 A rms; 3/8 starts at the best (accept 0.05 A, 0.5 deg, 0.05 A) (1 s)
+  ok   pentacene at 143 deg + the real file's current noise (0.12 pA) + a 0.5-2.5 pA ramp along x, mismatched template A, symmetry 2: x 11.9997 (+0.0597), y 8.9137 (-0.0263) A, angle 143.032 (+0.032) deg; atoms 0.065 A rms (accept 0.2 A, 2 deg, 0.2 A) (1 s)
+  note symmetry checks took 9 s
+
+RESULT: all checks passed (147 s)
+      147.56 real       147.19 user         1.45 sys
+           172867584  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-               19688  page reclaims
-                  68  page faults
+               20465  page reclaims
+                  82  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                 610  voluntary context switches
-              207079  involuntary context switches
-       2108755635244  instructions retired
-        438290185279  cycles elapsed
-           115524232  peak memory footprint
+                 905  voluntary context switches
+              198190  involuntary context switches
+       2279053032475  instructions retired
+        477103086757  cycles elapsed
+           142901920  peak memory footprint

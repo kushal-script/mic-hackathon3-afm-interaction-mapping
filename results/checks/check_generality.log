@@ -1,0 +1,114 @@
+(volumes, references and runs go to a temporary folder outside the project, removed at the end)
+
+1. Volumes: pentacene
+   ok   1.1 pentacene.h5: 200 x 150 pixels of 0.12 A, z to 25 A (215 MB, 12 s); passes TipVoxel's validation; system 'synthetic pentacene twin'; atoms C22H14; the stored spec names the geometry and holds every element value used
+   ok   1.2 stored frequency shift minus the truth's four parts at the closest plane: 0.0201 Hz rms, the pixel noise asked for (0.02 Hz; accept 5%)
+
+1. Volumes: gold adatom
+   ok   1.3 adatom.h5: 160 x 160 pixels of 0.1 A, z to 30 A (75 MB, 3 s); passes TipVoxel's validation; system 'synthetic adatom twin'; atoms Au1; the stored spec names the geometry and holds every element value used; Au filled in from twin.py's tables: UFF [1.691, 3.293], body weight 1, current weight 3
+   ok   1.4 stored frequency shift equals the truth's four parts summed at every pixel and lattice height: worst 1.3e-03 Hz (accept 5e-3, as check_twin part 4)
+
+1. Volumes: layer of two pentacene rows
+   ok   1.5 layer.h5: 140 x 200 pixels of 0.12 A, z to 20 A (85 MB, 15 s); passes TipVoxel's validation; system 'synthetic layer twin'; atoms C44H28; the stored spec names the geometry and holds every element value used
+   ok   1.6 stored frequency shift minus the truth's four parts at the closest plane: 0.0202 Hz rms, the pixel noise asked for (0.02 Hz; accept 5%)
+
+1. Volumes: pentacene on anisotropic pixels
+   ok   1.7 aniso.h5: 180 x 110 pixels of 0.1 x 0.15 A, z to 20 A (62 MB, 6 s); passes TipVoxel's validation; system 'synthetic pentacene twin'; atoms C22H14; the stored spec names the geometry and holds every element value used; it records x_pixel_spacing 0.1 and y_pixel_spacing 0.15 A, and no xy_pixel_spacing
+   ok   1.8 stored frequency shift minus the truth's four parts at the closest plane: 0.0201 Hz rms, the pixel noise asked for (0.02 Hz; accept 5%)
+
+2. References: pentacene
+   ok   2.1 pentacene: Reference.build with below 0.2 of the deepest closest-plane energy (-23.35 meV), kernel 5 px (0.5 A), substrate corner squares of 8 px (1 A), saved by the benchmark as twin_refs/pentacene_16778aac828e.npz: molecule mask 12592 pixels (42%), deepest -116.74 meV; against the generator's truth 0.657 meV rms over the molecule at the closest plane (accept 2, as check_twin part 7) (2 s)
+   ok   2.2 grid floors on the 200 x 150 frame (an IndexError before 17 Dec) equal those of the frame turned by 90 degrees to 1e-15: 2 A 0.1094 Hz, 3.74 meV; 1 A 0.0391 Hz, 3.02 meV
+
+2. References: gold adatom
+   ok   2.3 the default -20 meV molecule mask is refused at build with a message saying what to do: 'the molecule mask of the reference of adatom.h5 is empty (below -20 meV at the closest plane; the deepest molecule-specific energy at the closest plane is -6.33 meV): build it with molecule_fraction (for example 0.2) or molecule_mask'
+   ok   2.4 adatom: Reference.build with below 0.2 of the deepest closest-plane energy (-1.27 meV), kernel 5 px (0.5 A), substrate corner squares of 10 px (1 A), saved by the benchmark as twin_refs/adatom_16778aac828e.npz: molecule mask 11494 pixels (45%), deepest -6.33 meV; against the generator's truth 0.006 meV rms over the molecule at the closest plane (accept 2, as check_twin part 7) (1 s)
+
+2. References: the layer
+   ok   2.5 layer: Reference.build with below 0.2 of the deepest closest-plane energy (-21.54 meV), kernel 5 px (0.5 A), substrate the strip y 11.4-12.6 A (1540 pixels), saved by the benchmark as twin_refs/layer_87f8d52821d4.npz: molecule mask 15094 pixels (54%), deepest -107.70 meV; against the generator's truth 0.577 meV rms over the molecule at the closest plane (accept 2, as check_twin part 7) (1 s)
+   ok   2.6 the corner squares lie on the rows' ends: the generator's molecule parts average -46.1 meV there at the closest plane, against -14.4 over the strip; referring to the strip instead moves the molecule-specific energy by one curve common to every position (to 2e-13 meV), -31.9 meV at the closest plane
+   note 2.7 the strip is not free of the molecules either: the sphere tip body's r^-6 attraction reaches it from both rows (the CoPc sphere twin's corner squares carry -7.9 meV, the same way)
+
+2. References: anisotropic pixels
+   ok   2.8 aniso: Reference.build with below 0.2 of the deepest closest-plane energy (-22.75 meV), kernel [3, 5] px (0.5 A), substrate corner squares of [7, 10] px (1 A), saved by the benchmark as twin_refs/aniso_16778aac828e.npz: molecule mask 10740 pixels (54%), deepest -113.73 meV; against the generator's truth 0.897 meV rms over the molecule at the closest plane (accept 2, as check_twin part 7) (1 s)
+   ok   2.9 pixels of 0.15 A along y and 0.1 A along x: kernel 0.5 A is [3, 5] px [y, x], corners 1.0 A [7, 10] px, noise squares 1.5 A [10, 15] px; the reference's smoothed volume, corner mask and noise figure equal those recomputed with these counts (0.0189 Hz at 0 A; 15 x 15 px squares would give 0.0191)
+   ok   2.10 reference.to_pixels rounds halves up: 0.5 A in 0.25 A pixels (odd) = 3, 1.5 A in 0.12 A pixels = 13, 0.5 A in 0.1 A pixels (odd) = 5, 1 A in 0.1 A pixels = 10, 1 A in 0.15 A pixels = 7
+
+3. Q self-calibration
+   ok   3.1 pentacene: the lateral steps pass the reliability test (relative error of the damping 0.013, limit 0.1; fitted step 3.43 Hz, limit 0.6); no fallback; Q 2993 against a true 3000 (accept 2%); 3410 calls
+   ok   3.2 adatom, seed 1: flagged (lateral steps: Q 5916, relative error 0.49, fitted step 0.153 Hz); Q from height steps: 3048 against a true 3000 (accept 5%; relative error 0.034), 5.0 s more
+   ok   3.3 adatom, seed 2: flagged (lateral steps: Q 5718, relative error 0.51, fitted step 0.165 Hz); Q from height steps: 2923 against a true 3000 (accept 5%; relative error 0.031), 5.0 s more
+   ok   3.4 adatom with ring_down_q=3000: flagged and that Q used (3000.0), with no further reading (3410 calls, as on pentacene)
+   ok   3.5 pentacene with min_step_hz=5: the relative error passes (0.013) and the fitted step (3.43 Hz) alone fails, so Q comes from height steps: 2998 (accept 5%; relative error 0.011, the fit's own doubled)
+
+4. Benchmark on pentacene
+   ok   4.1 fitted columns 2 A, 0.5 s: 77.7 s (15 s of computing), Q 2993, 0.1106 Hz, 5.17 meV (5.08 against the truth) (accept 8 meV; CoPc, cached: 10.60 meV at seed 1); no record carries a damping fallback
+   ok   4.2 the lateral model 1 A, 0.25 s: 174.0 s (34 s of computing), Q 2993, 0.0383 Hz, 1.38 meV (1.50 against the truth); energy error bars cover 100% (accept 3 meV and 0.06 Hz; CoPc, cached: 2.11 / 2.37 / 3.26 meV at seeds 1, 2, 3)
+   ok   4.3 the records' truth is referred to the reference's own corner squares (8 px, not the twins' 10): reference against truth 0.6572 meV, as in 2.1 (0.6572)
+   ok   4.4 benchmark.gains on the 200 x 150 frame, equal energy error on the 2 A grid: fitted columns faster than step and wait by 3.69x at 5.17 meV, 2.16x at 4.81 meV
+   note 4.5 frequency shift: gains 4.05x; the 2 A runs are 1.00-1.05 times the grid's floor (0.1094 Hz), so these rest on small differences
+   ok   4.6 the 'reference' entry is in every run key and names the saved reference, and is not passed to the Instrument: the same volume and policy give 3 different run keys with its options, without any and with a strip; references pentacene_16778aac828e.npz, pentacene.npz, pentacene_eed58c671e64.npz
+   ok   4.7 a reference put into benchmark._TWIN_REFERENCES by hand is refused before anything runs: 'case 'generality check: by hand': the reference held for pentacene.h5 was not made by twin_reference with the case's options; give Reference.build's o...'
+
+5. The adatom with the lateral model
+   ok   5.1 the lateral model 1 A on the adatom: the record carries the fallback (source 'height steps'; the lateral steps gave Q 5916); 118.4 s (23 s of computing), Q 3048, 0.0175 Hz, 0.86 meV (0.86 against the truth) (accept Q within 5% and 3 meV)
+
+6. The layer with the strip as substrate region
+   ok   6.1 the strip is the substrate region: 9 extra columns, all inside it (y 11.64-12.36 A, x 2.76-13.92 A), where corner_points puts them
+   ok   6.2 the lateral model 1 A on the layer: 150.1 s (34 s of computing), Q 2995, 0.0616 Hz, 1.46 meV (1.38 against the truth) (accept 3 meV); the truth is referred to the strip, as the reference is (reference against truth 0.5769 meV, as in 2.5)
+
+6. Anisotropic pixels with the lateral model
+   ok   6.3 the lateral model 1 A on 0.10 x 0.15 A pixels: 130.2 s (30 s of computing), Q 2989, 0.0540 Hz, 2.30 meV (2.02 against the truth) (accept 3 meV and 0.08 Hz); reference against truth 0.8973 meV, as in 2.8
+   ok   6.4 a reference whose lattice goes to 12 A (z_top_molecule=12) is refused before any instrument is built (0 built): 'the truth of aniso.h5 is on 100 heights from 0 to 10 A, the reference's lattice on 100 to 12 A (z_top_molecule 12.0): build the reference with the default z_top_molecule ...'
+
+7. Placement
+   ok   7.1 from the file's current, locate(symmetry=2): x 11.940, y 8.940 A, angle 98.00 deg modulo 180 (+0.000 from 98); atoms 0.000 A rms off (accept 0.05 A, 0.5 deg, 0.05 A) (1 s)
+   note 7.2 the twin's current is the template's own model, so this shows the code takes another geometry, not placement accuracy on real data
+   ok   7.3 the default symmetry 4 is refused for pentacene before any fit (without the check 98 deg came out as 8, atoms 6.4 A off); CoPc's geometry is 4-fold: 'the geometry pentacene.xyz is not 4-fold: rotated by 90 deg an atom lands 4.71 A from any atom of its element (tolerance 0.05 A). It is unchanged by rotations of 360 / n for n = 1, 2: pass symmetry=2'
+   ok   7.4 placement_spread on the gold adatom with the 4 fixed-weight variants, which list only Co, N, C and H: Au is filled in (twin's current weight 3, else 1); every placement within 0.000 A of (7.95, 7.95) (accept 0.05) (3 s)
+
+8. File contents and option values
+   ok   8.1 without the stiffness, Instrument, Sensor.from_file, NoiseModel.from_file, Reference.build each refuse it with a message naming the attribute: 'no_spring_constant.h5 has no 'spring_constant' attribute (the cantilever stiffness, N/m), which TipVoxel's format does not require: pass stiffness_n_per_m'
+   ok   8.2 with stiffness_n_per_m=1800: Sensor and NoiseModel open it; the Instrument calibrates (Q 3024 against a true 3000, no fallback) and a 0.5 s column over the bump gives -5.076 Hz at the closest plane (stored -5.000; accept 0.15); Reference.build gives a reference with that stiffness (deepest -19.7 meV)
+   ok   8.3 a file without the Noise group: the Instrument refuses it with noise on, naming the datasets ('no_noise_group.h5 has no current-noise profile (datasets Noise/Current/zMeasured and sigmaMeasured), which the instrument's noise needs; Tip...'), and opens it with noise=False
+   ok   8.4 a file without 'resonance_frequency' or 'oscillation_amplitude': Sensor.from_file, NoiseModel.from_file and Reference.build each name the attribute: 'no_resonance_frequency.h5 has no 'resonance_frequency' attribute, which TipVoxel's format requires'
+   ok   8.5 a substrate mask of 0 and 1 is taken as the boolean mask (400 pixels, the same reference); one of another shape is refused: 'a region is a [y, x] mask of the frame's shape (33, 41) (boolean, or of 0 and 1) or rectangles (x_lo, x_hi, y_...'
+   ok   8.6 option values refused with their names: 'molecule_fraction must lie in (0, 1) (a fraction of the deepest closest-plane energy), not'; 'z_top_molecule must lie above 1 A and at most at the top of the data of no_spring_constant'; 'ring_down_q must be a positive number (a quality factor), not 'abc''; 'calibrate() needs at least 2 lateral steps (steps=1): the damping test compares successive' (no reading taken: 0 calls)
+
+9. The environment with two references of one volume
+   ok   9.1 World.generated with build_reference(**options): two references of one volume in one process, corner squares (280 pixels) and a strip (1800 pixels); each world's truth is referred to its own region (they differ by up to 19.8 meV at the closest plane), also when asked again
+   ok   9.2 benchmark.twin_truth_energy for two cases of the same volume with different 'reference' entries: each case's truth referred to its own region, in either order (kept per volume and region)
+   ok   9.3 an episode on the strip world (three columns, Finish): the record's truth is the strip's (reference against truth 0.8683 meV, recomputed 0.8683); energy 46.8 meV
+   ok   9.4 a reference to 12 A (z_top_molecule=12) is refused when the world is made, not after an episode: 'the truth aniso_truth.npz is on heights to 10 A, the reference env_ztop.npz on heights to 12 A: build the reference with the default z_top_molecule (1...'
+
+10. Substrate regions and records, without a volume
+   ok   10.1 a speckled region of 121 parts (1325 pixels): corner_points gives 36 positions (the four corner squares' number), all inside and distinct, shared by size (33 in the one large part of 1200 pixels)
+   ok   10.2 a strip two pixels high and a single pixel: 10 positions, all distinct (9 in the strip, 1 on the pixel; without the check for taken pixels the strip's 9 had 3 repeats and the pixel 9 copies of itself)
+   ok   10.3 the default corner squares: the same 36 positions in the same order as before, and the plain mean whatever the curves
+   ok   10.4 two equal strips holding 6 and 5 curves: weights 0.0833 and 0.1000 (each strip half of the mean, not 6/11 and 5/11); with 5 and 5 the plain mean
+   ok   10.5 a fallback record whose lateral Q is infinite is written as standard JSON (null), and a calibration without a fallback adds nothing
+
+11. Memory and files
+   ok   11.1 every child's peak memory is at most 2.0 GB (largest 1.52 GB)
+   ok   11.2 the 1700 files under data/ unchanged in name, size and modification time
+   note 11.3 gen_pentacene 14 s / 1.52 GB, gen_adatom 5 s / 0.91 GB, gen_layer 16 s / 0.82 GB, gen_aniso 7 s / 0.88 GB, ref_pentacene 4 s / 0.91 GB, ref_adatom 3 s / 0.59 GB, ref_layer 3 s / 0.72 GB, ref_aniso 2 s / 0.51 GB, calibration 22 s / 1.08 GB, bench_pentacene 120 s / 1.20 GB, bench_adatom 24 s / 0.87 GB, bench_layer 36 s / 0.85 GB, bench_aniso 32 s / 0.60 GB, placement 4 s / 0.11 GB, format 2 s / 0.29 GB, env 8 s / 0.95 GB, regions 1 s / 0.13 GB; total 303 s
+
+RESULT: all checks passed (53 checks)
+      302.96 real       298.26 user         2.71 sys
+          1520009216  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1083273  page reclaims
+                 879  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                7818  voluntary context switches
+               27207  involuntary context switches
+          1182537770  instructions retired
+           398386972  cycles elapsed
+            17269192  peak memory footprint

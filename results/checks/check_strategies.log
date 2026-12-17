@@ -14,33 +14,40 @@
    note a point costs 131 ms at the default 100 ms wait, 81 ms at 50 ms, where the reading is already within 10% of its noise: the benchmark should give step and wait its best wait, not the default
 
 4. Each policy end to end on a 2 A grid
-   ok   fitted columns, 2 A: 116 columns in 73 s (predicted 73; 5 s of it lateral settling; 19,650 calls, 12 s of computing). Volume 200 x 200 x 100 with error bars; scored 0.162 Hz at 39,984 unmeasured positions, bars cover 96%; energy 10.6 meV
-   ok   step and wait, 2 A: 116 columns in 491 s (predicted 491; 5 s of it lateral settling; 12,922 calls, 31 s of computing). Volume 200 x 200 x 100 with error bars; scored 0.161 Hz at 39,984 unmeasured positions, bars cover 96%; energy 7.0 meV
+   ok   fitted columns, 2 A: 116 columns in 73 s (predicted 73; 5 s of it lateral settling; 19,650 calls, 13 s of computing). Volume 200 x 200 x 100 with error bars; scored 0.162 Hz at 39,984 unmeasured positions, bars cover 96%; energy 10.6 meV
+   ok   step and wait, 2 A: 116 columns in 491 s (predicted 491; 5 s of it lateral settling; 12,922 calls, 35 s of computing). Volume 200 x 200 x 100 with error bars; scored 0.161 Hz at 39,984 unmeasured positions, bars cover 96%; energy 7.0 meV
 
 5. The same grid both ways, and a finer grid
    ok   on the 2 A grid both score what the grid allows (0.162 and 0.161 Hz; exact values give 0.158); step and wait takes 6.7 times as long
    note frequency shift by height tier, fitted / step and wait: 0-1 A 0.257 / 0.258 Hz; 1-3 A 0.077 / 0.074 Hz; 3-10 A 0.050 / 0.036 Hz
    note energy at the closest plane: fitted 10.6 meV in 73 s, step and wait 7.0 meV in 491 s. A 0.5 s column is noisy above 3 A, and energy weights those heights most; how each method does at equal time is piece 6
-   ok   fitted columns, 1 A: 416 columns in 253 s (predicted 253; 18 s of it lateral settling; 61,650 calls, 39 s of computing). Volume 200 x 200 x 100 with error bars; scored 0.058 Hz at 39,984 unmeasured positions, bars cover 97%; energy 9.2 meV
+   ok   fitted columns, 1 A: 416 columns in 253 s (predicted 253; 18 s of it lateral settling; 61,650 calls, 49 s of computing). Volume 200 x 200 x 100 with error bars; scored 0.058 Hz at 39,984 unmeasured positions, bars cover 97%; energy 9.2 meV
    ok   halving the pitch: 0.162 -> 0.058 Hz overall, 0.257 -> 0.074 Hz below 1 A (exact values: 0.158 -> 0.050)
    ok   the same policy with the same seed gives the same volume and the same time
 
+6. Any substrate region
+   ok   on the four corner squares, 1 to 4 per side: the same positions in the same order as the rule before 17 Dec
+   ok   a strip along the bottom edge (one part, 2200 pixels): 9 positions, all inside and distinct, x from 3.3 to 16.6 A
+   ok   an L-shaped part and a band, of 500 and 640 pixels: parts in the order of their first pixel (the band first), 9 positions in each, all inside and distinct, the same on a second call
+   ok   parts of different sizes: the 9 curves measured there (4 and 5 per part) are weighted by part size over number of curves, and their mean is the mean over the region's pixels (1.8772; plain mean 2.1111)
+   ok   on the four corner squares and on a single part no weights are made: the plain mean, as before
+
 RESULT: all checks passed
-      102.73 real       102.33 user         0.26 sys
-          1760477184  maximum resident set size
+      121.19 real       120.41 user         0.34 sys
+          1510146048  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-              133924  page reclaims
-                  77  page faults
+              133749  page reclaims
+                  92  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                 269  voluntary context switches
-               10256  involuntary context switches
-       1636625569250  instructions retired
-        386798384468  cycles elapsed
-          1725761312  peak memory footprint
+                1694  voluntary context switches
+                1925  involuntary context switches
+       1638616924607  instructions retired
+        391502862476  cycles elapsed
+          1842251624  peak memory footprint

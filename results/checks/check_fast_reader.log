@@ -1,7 +1,7 @@
 1. Point lookups
-   loading both volumes into memory took 1.2 s
-   memory reader: 60 microseconds per lookup
-   disk reader: 2589 microseconds per lookup
+   loading both volumes into memory took 1.7 s
+   memory reader: 66 microseconds per lookup
+   disk reader: 3056 microseconds per lookup
    lookups: 3620 values compared, 0 differ, largest difference 0
 
 2. Measurement sequences (descent + hold, lateral jump, ascent, holds)
@@ -9,26 +9,26 @@
    drift and other settings: 5796 values compared, 0 differ, largest difference 0
 
 3. Computing time per measure() call
-   sequence, default settings (260 calls): memory 0.47 ms, disk 11.09 ms, 23.6 times faster
-   sequence, drift and other settings (251 calls): memory 0.53 ms, disk 12.78 ms, 23.9 times faster
-   static 1 ms dwell: memory 0.90 ms, disk 30.02 ms, 33.4 times faster
+   sequence, default settings (260 calls): memory 0.55 ms, disk 12.62 ms, 23.1 times faster
+   sequence, drift and other settings (251 calls): memory 0.61 ms, disk 13.53 ms, 22.2 times faster
+   static 1 ms dwell: memory 1.14 ms, disk 33.38 ms, 29.2 times faster
 
 RESULT: identical readings
-       19.17 real        18.65 user         0.33 sys
-          1100857344  maximum resident set size
+       21.88 real        21.09 user         0.39 sys
+          1100398592  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-               80251  page reclaims
-                  55  page faults
+               80265  page reclaims
+                  53  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                 452  voluntary context switches
-                1351  involuntary context switches
-        145654407472  instructions retired
-         71589233056  cycles elapsed
-          1069942008  peak memory footprint
+                1807  voluntary context switches
+                 173  involuntary context switches
+        145730533409  instructions retired
+         71859735918  cycles elapsed
+          1069499640  peak memory footprint

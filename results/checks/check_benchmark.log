@@ -35,7 +35,7 @@
    ok   slow PLL: an instrument is built ({'pll_kp_hz_per_rad': 4.0, 'pll_ki_hz_per_rad_s': 150.0}) and calibrates itself: Q 2982 against 3000 (0.6%), stage 14.7 ms (1.8%; accept 8% and 5%); 2 s of computing
    ok   fast PLL: an instrument is built ({'pll_kp_hz_per_rad': 16.0, 'pll_ki_hz_per_rad_s': 600.0}) and calibrates itself: Q 2994 against 3000 (0.2%), stage 14.8 ms (1.2%; accept 8% and 5%); 2 s of computing
    ok   published drift: an instrument is built ({'quality_factor': 10000.0, 'drift_velocity_a_per_s': (0.0, 6.67e-05, -5e-05)}) and calibrates itself: Q 9909 against 10000 (0.9%), stage 14.9 ms (0.9%; accept 8% and 5%); drift reference usable, calibration and reference 8.9 s of acquisition; 3 s of computing
-   ok   60x drift: an instrument is built ({'quality_factor': 10000.0, 'drift_velocity_a_per_s': (0.0, 0.004, -0.003)}) and calibrates itself: Q 9916 against 10000 (0.8%), stage 14.9 ms (0.9%; accept 8% and 5%); drift reference usable, calibration and reference 8.9 s of acquisition; 2 s of computing
+   ok   60x drift: an instrument is built ({'quality_factor': 10000.0, 'drift_velocity_a_per_s': (0.0, 0.004, -0.003)}) and calibrates itself: Q 9916 against 10000 (0.8%), stage 14.9 ms (0.9%; accept 8% and 5%); drift reference usable, calibration and reference 8.9 s of acquisition; 3 s of computing
    ok   twin sphere: an instrument is built ({'data_path': 'data/twins/twin_sphere.h5'}) and calibrates itself: Q 2980 against 3000 (0.7%), stage 14.7 ms (1.9%; accept 8% and 5%); 3 s of computing
    ok   twin pyramid: an instrument is built ({'data_path': 'data/twins/twin_pyramid.h5'}) and calibrates itself: Q 2986 against 3000 (0.5%), stage 14.7 ms (1.7%; accept 8% and 5%); 3 s of computing
    ok   twin pyramid tail: an instrument is built ({'data_path': 'data/twins/twin_pyramid_tail.h5'}) and calibrates itself: Q 2986 against 3000 (0.5%), stage 14.7 ms (1.7%; accept 8% and 5%); 3 s of computing
@@ -46,31 +46,36 @@
    ok   twin pyramid: its own reference (data/derived/twin_refs/twin_pyramid.npz) is 0.078 meV rms from its stored truth at the closest plane over the molecule, 0.535 max (accept 0.1: check_twin.py reports 0.08 on the pyramid and accepts 2); 1 s
    ok   twin pyramid tail: its own reference (data/derived/twin_refs/twin_pyramid_tail.npz) is 0.078 meV rms from its stored truth at the closest plane over the molecule, 0.584 max (accept 2: check_twin.py reports 0.08 on the pyramid and accepts 2); 1 s
    ok   data/derived/reference.npz was not touched
-   ok   twin pyramid, 2 A grid, 0.25 s columns (10 s of computing): 12.56 meV against its own reference, 12.56 meV against its stored truth; they differ by no more than the reference does from the truth (0.078 meV), as they must; 0.210 Hz
+   ok   twin pyramid, 2 A grid, 0.25 s columns (11 s of computing): 12.56 meV against its own reference, 12.56 meV against its stored truth; they differ by no more than the reference does from the truth (0.078 meV), as they must; 0.210 Hz
    ok   new records carry every column's miss in a drifting world (116 columns, 0 over 0.1 A, as counted) and the substrate curve's part of the energy offset (60x drift: +1.17 of +0.66 meV; twin pyramid: -0.65 of -3.05 meV)
-   ok   60x drift, same run with tracking (12 s of computing against 9 s without drift): reference and 3 checks (3 kept) cost 10.8 s of acquisition (56 s in all, 45 s at published Q); velocity within 7e-05 A/s of the truth (accept 1e-4), correction on in y and z; 0.165 Hz and 9.2 meV against 0.164 Hz and 10.0 meV at published Q (accept 0.03 Hz more); its 116 columns were really 0.004 A (median; max 0.05) from where they were asked laterally and 0.001 A (0.04) in height (accept medians of 0.05), the drift having carried the sample 0.28 A by the end
+   ok   60x drift, same run with tracking (13 s of computing against 9 s without drift): reference and 3 checks (3 kept) cost 10.8 s of acquisition (56 s in all, 45 s at published Q); velocity within 7e-05 A/s of the truth (accept 1e-4), correction on in y and z; 0.165 Hz and 9.2 meV against 0.164 Hz and 10.0 meV at published Q (accept 0.03 Hz more); its 116 columns were really 0.004 A (median; max 0.05) from where they were asked laterally and 0.001 A (0.04) in height (accept medians of 0.05), the drift having carried the sample 0.28 A by the end
    note drift tracking added about 3 s of computing to this run (benchmark.TRACKING_COMPUTE_S = 10 s in the estimate)
    ok   a setting run with two seeds is one row of the view, with each score the mean over the seeds (23 settings of published Q, seeds 1 and 2)
    ok   the robustness view needs 268 runs in 14 cases and every one is a job of the suite or of the standard and model suites; on made-up runs for all of them the report fills every case, compares every pair of methods, and the figure draws; jobs by case: quiet sensor 17, slow PLL 23, fast PLL 23, published drift 23, 60x drift 23, twin sphere 17, twin pyramid 17, twin pyramid tail 17, published drift, uncorrected 17, 60x drift, uncorrected 17, lateral drift, uncorrected 17, published Q 6
    note the robustness suite: 217 runs, 52.6 hours of acquisition, about 6.3 hours of computing at the cached runs' speed, 16 minutes on 24 processes
    note the view with seeds 1, 2, 3: 0 of its 804 runs not yet made, about 0 minutes on 24 processes at the cached runs' speed
 
+5. Other systems
+   ok   the grid floors are bit-identical to those in the cached summary.json (written before 17 Dec): 0.5 A 0.0300 Hz, 5.90 meV; 1 A 0.0503 Hz, 6.57 meV; 2 A 0.1608 Hz, 6.65 meV
+   ok   on the real reference cut to 200 x 150 pixels, and on the same frame turned by 90 degrees (150 x 200), the grid floors agree to 6e-15: 2 A 0.1600 Hz, 7.13 meV; 1 A 0.0566 Hz, 5.40 meV
+   ok   a reference with an empty molecule mask is refused by run_one before any instrument is built (0 built, 0 files written, 1 ms): 'the molecule mask of the reference of twin_sphere.h5 is empty (below -20 meV at ...'
+
 RESULT: all checks passed
-       72.58 real        71.37 user         0.88 sys
-          3279814656  maximum resident set size
+       75.47 real        73.83 user         1.06 sys
+          2936324096  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-              276545  page reclaims
-                 158  page faults
+              345327  page reclaims
+                  93  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                2234  voluntary context switches
-                3450  involuntary context switches
-       1018297753702  instructions retired
-        272463915126  cycles elapsed
-          3444739096  peak memory footprint
+                3742  voluntary context switches
+                4516  involuntary context switches
+       1026961061454  instructions retired
+        275836267920  cycles elapsed
+          3089468128  peak memory footprint

@@ -1,44 +1,44 @@
-check_decompose.py: 2026-12-16 22:21:51; python 3.11.9 at .venv/bin/python; numpy 2.4.6, scipy 1.17.1; threads VECLIB 2; flags isolated=1 no_user_site=1 dont_write_bytecode=0; md5 of decompose.py 8f7154bb8aeba89448dd1a13cf0ce8bb
+check_decompose.py: 2026-12-17 13:56:17; python 3.11.9 at .venv/bin/python; numpy 2.4.6, scipy 1.17.1; threads VECLIB 2; flags isolated=1 no_user_site=1 dont_write_bytecode=0; md5 of decompose.py 8f7154bb8aeba89448dd1a13cf0ce8bb
 
 4. The current surveys: the acquisition's own placement (simulator runs in child processes; run first, while memory is free)
-  note real: placement from the stored current (0-0.4 A) (9.9395, 9.9608) A, 26.895 deg (3.6 s)
-  note twin_sphere: placement from the stored current (0-0.4 A) (9.9000, 10.0000) A, 12.000 deg (2.2 s)
-  note twin_pyramid: placement from the stored current (0-0.4 A) (10.4000, 9.5000) A, 17.000 deg (2.2 s)
-  note twin_pyramid_tail: placement from the stored current (0-0.4 A) (10.4000, 9.5000) A, 17.000 deg (2.3 s)
-   survey real_0.5A: (9.9006, 9.9692) 26.844 deg; pass 48.04 s simulated (child peak 1030 MB)
-   survey real_0.5A_seed2: (9.9006, 9.9695) 26.849 deg; pass 48.05 s simulated (child peak 848 MB)
-   survey real_0.5A_seed3: (9.9004, 9.9694) 26.850 deg; pass 48.05 s simulated (child peak 1153 MB)
-   survey real_1A: (9.8842, 10.0026) 26.867 deg; pass 24.04 s simulated (child peak 1109 MB)
-   survey twin_sphere_0.5A: (9.9003, 10.0002) 12.001 deg; pass 48.04 s simulated (child peak 1155 MB)
-   survey twin_pyramid_0.5A: (10.4003, 9.5002) 17.002 deg; pass 48.04 s simulated (child peak 1153 MB)
-   survey twin_pyramid_tail_0.5A: (10.4003, 9.5002) 17.002 deg; pass 48.04 s simulated (child peak 1153 MB)
-   survey twin_pyramid_tail_0.5A_seed2: (10.4003, 9.5001) 17.000 deg; pass 48.05 s simulated (child peak 1153 MB)
-   survey twin_pyramid_tail_0.5A_seed3: (10.4000, 9.4997) 17.003 deg; pass 48.05 s simulated (child peak 1152 MB)
-  ok   real_0.5A: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 1; pass 48.04 s simulated (settling 0.044 s; pixels x dwell 48.00 s), calibration 3.47 s; 10 s of computing in a child process (peak 1030 MB)
+  note real: placement from the stored current (0-0.4 A) (9.9395, 9.9608) A, 26.895 deg (3.3 s)
+  note twin_sphere: placement from the stored current (0-0.4 A) (9.9000, 10.0000) A, 12.000 deg (2.0 s)
+  note twin_pyramid: placement from the stored current (0-0.4 A) (10.4000, 9.5000) A, 17.000 deg (1.9 s)
+  note twin_pyramid_tail: placement from the stored current (0-0.4 A) (10.4000, 9.5000) A, 17.000 deg (1.9 s)
+   survey real_0.5A: (9.9006, 9.9692) 26.844 deg; pass 48.04 s simulated (child peak 1166 MB)
+   survey real_0.5A_seed2: (9.9006, 9.9695) 26.849 deg; pass 48.05 s simulated (child peak 1166 MB)
+   survey real_0.5A_seed3: (9.9004, 9.9694) 26.850 deg; pass 48.05 s simulated (child peak 1166 MB)
+   survey real_1A: (9.8842, 10.0026) 26.867 deg; pass 24.04 s simulated (child peak 1165 MB)
+   survey twin_sphere_0.5A: (9.9003, 10.0002) 12.001 deg; pass 48.04 s simulated (child peak 1167 MB)
+   survey twin_pyramid_0.5A: (10.4003, 9.5002) 17.002 deg; pass 48.04 s simulated (child peak 1165 MB)
+   survey twin_pyramid_tail_0.5A: (10.4003, 9.5002) 17.002 deg; pass 48.04 s simulated (child peak 1127 MB)
+   survey twin_pyramid_tail_0.5A_seed2: (10.4003, 9.5001) 17.000 deg; pass 48.05 s simulated (child peak 1166 MB)
+   survey twin_pyramid_tail_0.5A_seed3: (10.4000, 9.4997) 17.003 deg; pass 48.05 s simulated (child peak 1165 MB)
+  ok   real_0.5A: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 1; pass 48.04 s simulated (settling 0.044 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1166 MB)
   ok   real_0.5A: survey placement (9.9006, 9.9692) A, 26.844 deg is 0.040 A (dx -0.039, dy +0.008) and -0.051 deg from the stored-current one (sanity: within 0.2 A and 1 deg)
-  ok   real_0.5A_seed2: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 2; pass 48.05 s simulated (settling 0.045 s; pixels x dwell 48.00 s), calibration 3.47 s; 10 s of computing in a child process (peak 848 MB)
+  ok   real_0.5A_seed2: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 2; pass 48.05 s simulated (settling 0.045 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1166 MB)
   ok   real_0.5A_seed2: survey placement (9.9006, 9.9695) A, 26.849 deg is 0.040 A (dx -0.039, dy +0.009) and -0.046 deg from the stored-current one (sanity: within 0.2 A and 1 deg)
-  ok   real_0.5A_seed3: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 3; pass 48.05 s simulated (settling 0.045 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1153 MB)
+  ok   real_0.5A_seed3: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 3; pass 48.05 s simulated (settling 0.045 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1166 MB)
   ok   real_0.5A_seed3: survey placement (9.9004, 9.9694) A, 26.850 deg is 0.040 A (dx -0.039, dy +0.009) and -0.045 deg from the stored-current one (sanity: within 0.2 A and 1 deg)
-  ok   real_1A: survey runs: 400 pixels on a 1 A grid, 60 ms each, seed 1; pass 24.04 s simulated (settling 0.044 s; pixels x dwell 24.00 s), calibration 3.47 s; 7 s of computing in a child process (peak 1109 MB)
+  ok   real_1A: survey runs: 400 pixels on a 1 A grid, 60 ms each, seed 1; pass 24.04 s simulated (settling 0.044 s; pixels x dwell 24.00 s), calibration 3.47 s; 6 s of computing in a child process (peak 1165 MB)
   ok   real_1A: survey placement (9.8842, 10.0026) A, 26.867 deg is 0.069 A (dx -0.055, dy +0.042) and -0.028 deg from the stored-current one (sanity: within 0.2 A and 1 deg)
-  ok   twin_sphere_0.5A: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 1; pass 48.04 s simulated (settling 0.044 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1155 MB)
+  ok   twin_sphere_0.5A: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 1; pass 48.04 s simulated (settling 0.044 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1167 MB)
   ok   twin_sphere_0.5A: survey placement (9.9003, 10.0002) A, 12.001 deg is 0.000 A (dx +0.000, dy +0.000) and +0.001 deg from the stored-current one (sanity: within 0.2 A and 1 deg; on a twin exact by construction, so it cannot fail)
-  ok   twin_pyramid_0.5A: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 1; pass 48.04 s simulated (settling 0.044 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1153 MB)
+  ok   twin_pyramid_0.5A: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 1; pass 48.04 s simulated (settling 0.044 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1165 MB)
   ok   twin_pyramid_0.5A: survey placement (10.4003, 9.5002) A, 17.002 deg is 0.000 A (dx +0.000, dy +0.000) and +0.002 deg from the stored-current one (sanity: within 0.2 A and 1 deg; on a twin exact by construction, so it cannot fail)
-  ok   twin_pyramid_tail_0.5A: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 1; pass 48.04 s simulated (settling 0.044 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1153 MB)
+  ok   twin_pyramid_tail_0.5A: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 1; pass 48.04 s simulated (settling 0.044 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1127 MB)
   ok   twin_pyramid_tail_0.5A: survey placement (10.4003, 9.5002) A, 17.002 deg is 0.000 A (dx +0.000, dy +0.000) and +0.002 deg from the stored-current one (sanity: within 0.2 A and 1 deg; on a twin exact by construction, so it cannot fail)
-  ok   twin_pyramid_tail_0.5A_seed2: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 2; pass 48.05 s simulated (settling 0.045 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1153 MB)
+  ok   twin_pyramid_tail_0.5A_seed2: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 2; pass 48.05 s simulated (settling 0.045 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1166 MB)
   ok   twin_pyramid_tail_0.5A_seed2: survey placement (10.4003, 9.5001) A, 17.000 deg is 0.000 A (dx +0.000, dy +0.000) and +0.000 deg from the stored-current one (sanity: within 0.2 A and 1 deg; on a twin exact by construction, so it cannot fail)
-  ok   twin_pyramid_tail_0.5A_seed3: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 3; pass 48.05 s simulated (settling 0.046 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1152 MB)
+  ok   twin_pyramid_tail_0.5A_seed3: survey runs: 1600 pixels on a 0.5 A grid, 30 ms each, seed 3; pass 48.05 s simulated (settling 0.046 s; pixels x dwell 48.00 s), calibration 3.47 s; 9 s of computing in a child process (peak 1165 MB)
   ok   twin_pyramid_tail_0.5A_seed3: survey placement (10.4000, 9.4997) A, 17.003 deg is 0.000 A (dx +0.000, dy -0.000) and +0.003 deg from the stored-current one (sanity: within 0.2 A and 1 deg; on a twin exact by construction, so it cannot fail)
   note on the real data the survey re-reads the stored current at the closest plane through the simulator, so it reproduces the file's own z = 0 placement (the study's 'closest plane alone' (9.892, 9.984) 26.88 deg lies 0.052 A from the default); it is the acquisition's way to place the molecule, not a measure of how wrong the placement is (that is (e), part 1)
-  note peak memory so far 131 MB
+  note peak memory so far 141 MB
 
 1. Reproduction on the real full volume (study placement, every 8th pixel, weighted by pixel_noise_hz)
   ok   the input's own molecule mask (its energy at the closest plane below -20 meV) equals reference.npz's: 26296 pixels
   ok   placement_from_current gives the study's placement: (9.9395, 9.9608) A, 26.895 deg, 0.0e+00 A and +0.0e+00 deg from it
-   decomposed real, full stored volume at (9.939, 9.961) 26.90 deg in 47 s
+   decomposed real, full stored volume at (9.939, 9.961) 26.90 deg in 48 s
 real, full stored volume: placement (9.939, 9.961) A, 26.90 deg [stored current 0-0.4 A (locate_molecule)]; mask 66% of the frame
   force minimum above the closest plane over the mask: median 0.72 A, above on 73%, 90th percentile 1.01, highest 1.26
   plain fit: C 10198011 R  0.20 h0  3.75 off (-0.20,+0.60), chi2/dof 1.408; tail fit: C      977 R  3.26 h0  2.51 off (-1.56,+5.00) C6   50600 g 3.52, C6 50.6 eV A^6 at g 3.52 A, chi2/dof 1.334
@@ -79,46 +79,46 @@ real, full stored volume: placement (9.939, 9.961) A, 26.90 deg [stored current 
   note closest-plane caveat: closest-plane values lie below the force minimum, where the CO tilts; for (i), (ii) and (iv) they rest on extrapolating an undamped r^-6 term down to the closest plane (study R1: Becke-Johnson damping of radius 3.5-4.3 A would make the point 17-38 meV weaker there). Lead with the force-minimum values.
   note (iv) with freer bodies (cited): (iv) with freer tip bodies: offset box +-12 A (chi^2 -91, C6 60.6 at g 3.67) -35.3 / -70.2, two free spheres (chi^2 -121) -36.2 / -72.9 at the force minimum; the closest-plane deepest does not hold: -84.9 here, -92.1 and -96.3 there
    (iii) with the metal gap's lower bound raised (the study's is 1.5 A; a metal-C-O geometry puts the metal about 2.5-3 A above the O):
-   (iii) with the metal gap 2.5-5 A: 4 of 12 within 185 (38 s)
-   (iii) with the metal gap 3-5 A: 3 of 12 within 185 (137 s)
+   (iii) with the metal gap 2.5-5 A: 4 of 12 within 185 (32 s)
+   (iii) with the metal gap 3-5 A: 3 of 12 within 185 (66 s)
   note (iii) metal gap 2.5-5 A: within 185 4 of 12, median -29 to -19, deepest -58 to -41 (closest plane -35 to -12 / -73 to -42); within 11.8 2: median -29 to -23, deepest -58 to -47; metal on a bound in 12 of 12
   note (iii) metal gap 3-5 A: within 185 3 of 12, median -29 to -23, deepest -58 to -47 (closest plane -35 to -23 / -73 to -52); within 11.8 2: median -29 to -23, deepest -58 to -47; metal on a bound in 12 of 12
    (a) the study's 16 disjoint pixel sub-grids (R5e), recomputed:
-   sub-grids: 16 fits pairs in 125 s
+   sub-grids: 16 fits pairs in 93 s
   ok   the (0, 0) sub-grid, refitted from the study's R5e starts, returns the base fits: chi^2 23716.1583 / 22458.4738
   ok   R5e reproduced to REAL_FINDINGS' printed digits (within half a unit of the last; mean +- sd over 16 sub-grids): plain_median_f 6.15 +- 0.64 (study 6.2 +- 0.6), point_apex_median_f -34.75 +- 0.67 (study -34.8 +- 0.7), point_body_median_f 9.63 +- 0.94 (study 9.6 +- 0.9), b 1071.6 +- 185.4 (study 1072.0 +- 185.0), c6 48.38 +- 5.43 (study 48.4 +- 5.4), g 3.476 +- 0.118 (study 3.48 +- 0.12)
   note sub-grid sd of the deepest pixel at the force minimum: (iv) 0.88 meV (the previously held constant was 0.88, not printed in REAL_FINDINGS), (i) 0.42, (ii) 0.44; per pixel (fit part) (i) 0.76, (ii) 1.03, (iv) 0.41
    (a) bootstrap, 8 draws (the real file's 'planes' noise on the whole lattice; refits warm; all 12 CO points refitted, set recomputed):
-      draw 1/8: tail C6 51.4 g 3.55; (b) 1342; (iv) median -35.5; (iii) within 185: 5 (19 s)
-      draw 2/8: tail C6 46.1 g 3.42; (b) 1198; (iv) median -34.1; (iii) within 185: 5 (37 s)
-      draw 3/8: tail C6 51.5 g 3.55; (b) 1371; (iv) median -34.8; (iii) within 185: 5 (54 s)
-      draw 4/8: tail C6 48.2 g 3.46; (b) 1307; (iv) median -34.4; (iii) within 185: 6 (72 s)
-      draw 5/8: tail C6 52.9 g 3.56; (b) 1144; (iv) median -35.2; (iii) within 185: 5 (87 s)
-      draw 6/8: tail C6 55.8 g 3.63; (b) 1234; (iv) median -33.1; (iii) within 185: 5 (105 s)
-      draw 7/8: tail C6 51.7 g 3.55; (b) 1344; (iv) median -32.9; (iii) within 185: 5 (125 s)
-      draw 8/8: tail C6 48.9 g 3.49; (b) 1441; (iv) median -33.8; (iii) within 185: 5 (141 s)
+      draw 1/8: tail C6 51.4 g 3.55; (b) 1342; (iv) median -35.5; (iii) within 185: 5 (13 s)
+      draw 2/8: tail C6 46.1 g 3.42; (b) 1198; (iv) median -34.1; (iii) within 185: 5 (25 s)
+      draw 3/8: tail C6 51.5 g 3.55; (b) 1371; (iv) median -34.8; (iii) within 185: 5 (37 s)
+      draw 4/8: tail C6 48.2 g 3.46; (b) 1307; (iv) median -34.4; (iii) within 185: 6 (48 s)
+      draw 5/8: tail C6 52.9 g 3.56; (b) 1144; (iv) median -35.2; (iii) within 185: 5 (58 s)
+      draw 6/8: tail C6 55.8 g 3.63; (b) 1234; (iv) median -33.1; (iii) within 185: 5 (69 s)
+      draw 7/8: tail C6 51.7 g 3.55; (b) 1344; (iv) median -32.9; (iii) within 185: 5 (81 s)
+      draw 8/8: tail C6 48.9 g 3.49; (b) 1441; (iv) median -33.8; (iii) within 185: 5 (92 s)
   note (a) bootstrap sd over the draws (meV): (i) median sd 0.47 (fit only 0.41; shift +0.08), deepest sd 0.79 (shift -0.47), per pixel 0.98; (ii) median sd 0.81 (fit only 0.73; shift +0.12), deepest sd 0.52 (shift -0.31), per pixel 1.58; (iv) median sd 0.92 (fit only 0.88; shift -0.08), deepest sd 0.98 (shift -2.41), per pixel 1.42; (v) median sd 0.14 (fit only 0.00; shift +0.05), deepest sd 0.87 (shift -1.49), per pixel 1.13; (iii) fixed set: median edges sd 0.87 / 0.64, deepest 0.57 / 1.26; (iii) set recomputed per draw: n within 185 [5, 5, 5, 6, 5, 5, 5, 5], set changed in 2 of 8, median edges sd 2.74 / 1.51 (shift -1.61 / -0.59); tail C6 50.8 +- 3.0 eV A^6 [46.1, 55.8], g 3.53 +- 0.07 [3.42, 3.63] (on 2 A 0, on 5 A 0), (b) 1298 +- 98
   note (a) bootstrap (fit part) / sub-grid spread on the real data: (i) median 0.64, (ii) median 0.77, (iv) median 1.32, (iv) deepest 0.54, C6 0.56, g 0.55, (b) 0.53; per pixel (i) 0.64, (ii) 0.68, (iv) 1.23 (95% sampling interval of one ratio if equal: 0.47-1.81). The bootstrap's 'planes' noise is white across the surface at pixel_noise_hz; the real noise is laterally correlated and 1.2-1.3x larger above 6 A (R4), and the sub-grids also hold aliasing of the structure: on the real data the bootstrap is a lower bound and the sub-grid spread the number to quote for the fit part. Not a calibration.
   note (a) the deepest pixels are biased deeper under noise (an extreme value): (v) deepest mean over draws -88.7 against -87.2; (iv) -68.9 against -66.5
    (e) placement: the fits redone at each of locate_molecule's variant placements of the stored current:
-  note locate_molecule.placement_spread: 17 variants in 84 s; full ranges: planes x 0.089 y 0.096 A, angle 0.06 deg; template x 0.062 y 0.027 A, angle 0.23 deg; all x 0.100 y 0.096 A, angle 0.23 deg
-      kappa 0.7                        0.009 A +0.07 deg: tail chi^2    +4.8, (b)   1254; (iv) median -0.10, rms 0.16; (ii) -0.04 (6 s)
-      kappa 0.9                        0.004 A +0.02 deg: tail chi^2    +1.7, (b)   1256; (iv) median -0.03, rms 0.07; (ii) -0.02 (12 s)
-      kappa 1.4                        0.004 A -0.00 deg: tail chi^2    -1.1, (b)   1259; (iv) median +0.05, rms 0.07; (ii) +0.03 (18 s)
-      kappa 1.8                        0.005 A -0.00 deg: tail chi^2    -1.4, (b)   1259; (iv) median +0.06, rms 0.09; (ii) +0.03 (23 s)
-      kappa fitted                     0.005 A -0.00 deg: tail chi^2    -1.4, (b)   1259; (iv) median +0.06, rms 0.09; (ii) +0.03 (29 s)
-      gap 2.5                          0.003 A -0.00 deg: tail chi^2    -1.0, (b)   1259; (iv) median +0.04, rms 0.06; (ii) +0.02 (35 s)
-      gap 4.5                          0.005 A +0.02 deg: tail chi^2    +2.3, (b)   1256; (iv) median -0.05, rms 0.10; (ii) -0.03 (41 s)
-      weights twin (fixed)             0.036 A +0.01 deg: tail chi^2   +13.3, (b)   1245; (iv) median -0.19, rms 0.39; (ii) -0.04 (47 s)
-      weights unit (fixed)             0.051 A +0.02 deg: tail chi^2   +17.8, (b)   1240; (iv) median -0.11, rms 0.35; (ii) +0.02 (53 s)
-      weights C-heavy (fixed)          0.060 A -0.01 deg: tail chi^2   +15.9, (b)   1242; (iv) median +0.06, rms 0.39; (ii) +0.10 (59 s)
-      unit weights, kappa 0.8, gap 4   0.048 A +0.17 deg: tail chi^2   +21.0, (b)   1240; (iv) median -0.14, rms 0.37; (ii) +0.00 (65 s)
-      relative residual                0.045 A -0.06 deg: tail chi^2   +11.0, (b)   1246; (iv) median -0.05, rms 0.28; (ii) +0.04 (71 s)
-      planes 0.0                       0.052 A -0.01 deg: tail chi^2    +6.5, (b)   1251; (iv) median +0.14, rms 0.42; (ii) +0.14 (78 s)
-      planes 0.0-0.2                   0.022 A -0.00 deg: tail chi^2    -0.9, (b)   1259; (iv) median +0.09, rms 0.19; (ii) +0.07 (83 s)
-      planes 0.4-0.6                   0.053 A -0.01 deg: tail chi^2   +17.6, (b)   1240; (iv) median -0.22, rms 0.51; (ii) -0.17 (89 s)
-      planes 0.6-1.0                   0.078 A -0.06 deg: tail chi^2   +32.4, (b)   1225; (iv) median -0.76, rms 1.26; (ii) -0.39 (96 s)
-      planes 0.0-1.0                   0.041 A -0.03 deg: tail chi^2   +13.9, (b)   1243; (iv) median -0.36, rms 0.66; (ii) -0.20 (102 s)
+  note locate_molecule.placement_spread: 17 variants in 66 s; full ranges: planes x 0.089 y 0.096 A, angle 0.06 deg; template x 0.062 y 0.027 A, angle 0.23 deg; all x 0.100 y 0.096 A, angle 0.23 deg
+      kappa 0.7                        0.009 A +0.07 deg: tail chi^2    +4.8, (b)   1254; (iv) median -0.10, rms 0.16; (ii) -0.04 (4 s)
+      kappa 0.9                        0.004 A +0.02 deg: tail chi^2    +1.7, (b)   1256; (iv) median -0.03, rms 0.07; (ii) -0.02 (8 s)
+      kappa 1.4                        0.004 A -0.00 deg: tail chi^2    -1.1, (b)   1259; (iv) median +0.05, rms 0.07; (ii) +0.03 (12 s)
+      kappa 1.8                        0.005 A -0.00 deg: tail chi^2    -1.4, (b)   1259; (iv) median +0.06, rms 0.09; (ii) +0.03 (16 s)
+      kappa fitted                     0.005 A -0.00 deg: tail chi^2    -1.4, (b)   1259; (iv) median +0.06, rms 0.09; (ii) +0.03 (20 s)
+      gap 2.5                          0.003 A -0.00 deg: tail chi^2    -1.0, (b)   1259; (iv) median +0.04, rms 0.06; (ii) +0.02 (23 s)
+      gap 4.5                          0.005 A +0.02 deg: tail chi^2    +2.3, (b)   1256; (iv) median -0.05, rms 0.10; (ii) -0.03 (27 s)
+      weights twin (fixed)             0.036 A +0.01 deg: tail chi^2   +13.3, (b)   1245; (iv) median -0.19, rms 0.39; (ii) -0.04 (31 s)
+      weights unit (fixed)             0.051 A +0.02 deg: tail chi^2   +17.8, (b)   1240; (iv) median -0.11, rms 0.35; (ii) +0.02 (36 s)
+      weights C-heavy (fixed)          0.060 A -0.01 deg: tail chi^2   +15.9, (b)   1242; (iv) median +0.06, rms 0.39; (ii) +0.10 (40 s)
+      unit weights, kappa 0.8, gap 4   0.048 A +0.17 deg: tail chi^2   +21.0, (b)   1240; (iv) median -0.14, rms 0.37; (ii) +0.00 (45 s)
+      relative residual                0.045 A -0.06 deg: tail chi^2   +11.0, (b)   1246; (iv) median -0.05, rms 0.28; (ii) +0.04 (49 s)
+      planes 0.0                       0.052 A -0.01 deg: tail chi^2    +6.5, (b)   1251; (iv) median +0.14, rms 0.42; (ii) +0.14 (53 s)
+      planes 0.0-0.2                   0.022 A -0.00 deg: tail chi^2    -0.9, (b)   1259; (iv) median +0.09, rms 0.19; (ii) +0.07 (58 s)
+      planes 0.4-0.6                   0.053 A -0.01 deg: tail chi^2   +17.6, (b)   1240; (iv) median -0.22, rms 0.51; (ii) -0.17 (62 s)
+      planes 0.6-1.0                   0.078 A -0.06 deg: tail chi^2   +32.4, (b)   1225; (iv) median -0.76, rms 1.26; (ii) -0.39 (67 s)
+      planes 0.0-1.0                   0.041 A -0.03 deg: tail chi^2   +13.9, (b)   1243; (iv) median -0.36, rms 0.66; (ii) -0.20 (72 s)
   note (e) placement, planes: largest change at the force minimum per hypothesis, rms per pixel / |median shift| / |deepest shift| (meV): (i) 0.05 / 0.00 / 0.05; (ii) 0.62 / 0.39 / 0.28; (iii) 0.78 / 0.20 / 0.07; (iv) 1.26 / 0.76 / 0.74
   note (e) placement, template: largest change at the force minimum per hypothesis, rms per pixel / |median shift| / |deepest shift| (meV): (i) 0.14 / 0.00 / 0.16; (ii) 0.53 / 0.10 / 0.59; (iii) 0.37 / 0.09 / 0.11; (iv) 0.39 / 0.19 / 0.11
   note (e) placement, all: largest change at the force minimum per hypothesis, rms per pixel / |median shift| / |deepest shift| (meV): (i) 0.14 / 0.00 / 0.16; (ii) 0.62 / 0.39 / 0.59; (iii) 0.78 / 0.20 / 0.11; (iv) 1.26 / 0.76 / 0.74
@@ -127,7 +127,7 @@ real, full stored volume: placement (9.939, 9.961) A, 26.90 deg [stored current 
 2. Twins: the study's twin numbers from the truth, then the stored (noise-free) volumes as piece 9 sees them
   ok   twin_sphere, the study's noise-free convention (truth df, true energy and force minimum, 0.04 Hz): apex error, closest plane / force minimum, plain split 0.0008 / 0.0006 (study 0.0008 / 0.0006), tail form (iv) 0.0015 / 0.0012 (study 0.0015 / 0.0012) meV rms
   ok   twin_sphere: placement from the stored current (9.9000, 10.0000) A, 12.000 deg, 3.6e-13 A and +5.0e-09 deg from the true one (sanity: noise-free D4h current from the generator's own template, exact by construction)
-   decomposed twin_sphere, stored volume (noise-free) at (9.900, 10.000) 12.00 deg in 73 s
+   decomposed twin_sphere, stored volume (noise-free) at (9.900, 10.000) 12.00 deg in 50 s
 twin_sphere, stored volume (noise-free): placement (9.900, 10.000) A, 12.00 deg [stored current 0-0.4 A (locate_molecule)]; mask 70% of the frame
   force minimum above the closest plane over the mask: median 0.08 A, above on 54%, 90th percentile 0.45, highest 0.48
   plain fit: C    12889 R  6.36 h0  5.97 off (+0.25,-0.12), chi2/dof 0.004; tail fit: C    12363 R  7.24 h0  6.34 off (+0.28,-0.14) C6   10478 g 5.00, C6 10.5 eV A^6 at g 5.00 A, chi2/dof 0.003
@@ -150,10 +150,10 @@ twin_sphere, stored volume (noise-free): placement (9.900, 10.000) A, 12.00 deg 
   note twin_sphere, noise-free: true apex median -27.4, deepest -62.8 at the force minimum; share of the mask's pixels whose true apex lies inside the hypotheses' envelope ((i), (ii), (iv) and the CO fits within 185): 93.3% at the force minimum, 93.4% at the closest plane (within 11.8: 93.3%); between (iv) and (i) alone: 71.1% / 68.2%
   note twin_sphere: (b) 2.9 (silent), (a) 8.9 (silent); noise-free, so chi^2 is misfit only; tail C6 10.5 eV A^6 at g 5.00 A
   ok   twin_sphere: the plain split recovers the true apex: 0.341 meV rms at the force minimum, 0.412 at the closest plane (sanity; the 0.5 threshold was set after seeing 0.34 / 0.41)
-  note twin_sphere: 91 s; peak memory so far 1112 MB
+  note twin_sphere: 63 s; peak memory so far 1182 MB
   ok   twin_pyramid, the study's noise-free convention (truth df, true energy and force minimum, 0.04 Hz): apex error, closest plane / force minimum, plain split 4.9302 / 4.5697 (study 4.9302 / 4.5697), tail form (iv) 4.9302 / 4.5697 (study 4.9302 / 4.5697) meV rms
   ok   twin_pyramid: placement from the stored current (10.4000, 9.5000) A, 17.000 deg, 2.0e-12 A and +8.2e-10 deg from the true one (sanity: noise-free D4h current from the generator's own template, exact by construction)
-   decomposed twin_pyramid, stored volume (noise-free) at (10.400, 9.500) 17.00 deg in 67 s
+   decomposed twin_pyramid, stored volume (noise-free) at (10.400, 9.500) 17.00 deg in 48 s
 twin_pyramid, stored volume (noise-free): placement (10.400, 9.500) A, 17.00 deg [stored current 0-0.4 A (locate_molecule)]; mask 75% of the frame
   force minimum above the closest plane over the mask: median 0.02 A, above on 50%, 90th percentile 0.45, highest 0.51
   plain fit: C     9112 R 15.93 h0  6.70 off (+0.48,+0.59), chi2/dof 0.257; tail fit: C     9112 R 15.93 h0  6.70 off (+0.48,+0.59) C6       0 g 5.00, C6 0.0 eV A^6 at g 5.00 A, chi2/dof 0.257
@@ -175,10 +175,10 @@ twin_pyramid, stored volume (noise-free): placement (10.400, 9.500) A, 17.00 deg
   note twin_pyramid, NOISE-FREE stored volume: apex error against the truth (Truth 'apex_total', reference convention), rms and bias at the force minimum (closest plane in brackets), meV: (i) 4.5 rms, bias -1.2 (4.9 / -1.2); (ii) 4.5 rms, bias -1.2 (4.9 / -1.2); (iii) rejected: none of 12 grid fits within 185 of the tail fit (best CO 25 at g 3.7, chi^2 +2622.8) [aside: that map is 23.4 rms off]; (iv) 4.5 rms, bias -1.2 (4.9 / -1.2); (v) 34.2 rms, bias -32.6 (38.6 / -36.4)
   note twin_pyramid, noise-free: true apex median -25.6, deepest -71.2 at the force minimum; share of the mask's pixels whose true apex lies inside the hypotheses' envelope ((i), (ii), (iv) and the CO fits within 185): 0.0% at the force minimum, 0.0% at the closest plane (within 11.8: 0.0%); between (iv) and (i) alone: 0.0% / 0.0%
   note twin_pyramid: (b) 0.0 (silent), (a) 5.3 (silent); noise-free, so chi^2 is misfit only; tail C6 0.0 eV A^6 at g 5.00 A
-  note twin_pyramid: 87 s; peak memory so far 1112 MB
+  note twin_pyramid: 63 s; peak memory so far 1182 MB
   ok   twin_pyramid_tail, the study's noise-free convention (truth df, true energy and force minimum, 0.04 Hz): apex error, closest plane / force minimum, plain split 49.6533 / 37.4744 (study 49.6533 / 37.4744), tail form (iv) 7.3666 / 7.4285 (study 7.3666 / 7.4285) meV rms
   ok   twin_pyramid_tail: placement from the stored current (10.4000, 9.5000) A, 17.000 deg, 2.0e-12 A and +8.2e-10 deg from the true one (sanity: noise-free D4h current from the generator's own template, exact by construction)
-   decomposed twin_pyramid_tail, stored volume (noise-free) at (10.400, 9.500) 17.00 deg in 106 s
+   decomposed twin_pyramid_tail, stored volume (noise-free) at (10.400, 9.500) 17.00 deg in 81 s
 twin_pyramid_tail, stored volume (noise-free): placement (10.400, 9.500) A, 17.00 deg [stored current 0-0.4 A (locate_molecule)]; mask 79% of the frame
   force minimum above the closest plane over the mask: median 0.00 A, above on 48%, 90th percentile 0.45, highest 0.51
   plain fit: C    10696 R  4.18 h0  3.72 off (+0.20,+0.26), chi2/dof 0.249; tail fit: C     3067 R 10.48 h0  4.54 off (+0.53,+0.62) C6  118022 g 5.00, C6 118.0 eV A^6 at g 5.00 A, chi2/dof 0.244
@@ -203,53 +203,53 @@ twin_pyramid_tail, stored volume (noise-free): placement (10.400, 9.500) A, 17.0
   note twin_pyramid_tail: the plain split at the closest plane from the stored volume misses by 49.06 meV rms (the study's 49.65 is reproduced exactly above from the truth; the stored volume adds the file's interpolation, the substrate tilt and the real-noise weights)
    twin_pyramid_tail under real-level noise: 10 noisy versions ('planes' noise at the real file's level), refitted, each against the truth
       noisy 1/10: tail C6 131.0 at g 5.00 (g 5 A (upper bound)); (b) 112; (iv) median -37.9 (truth -30.7); (iv) 8.7 rms / -7.4; (iii) accepted 13.3; inside 88.9% (11 s)
-      noisy 2/10: tail C6 128.9 at g 5.00 (g 5 A (upper bound)); (b) 133; (iv) median -38.5 (truth -30.6); (iv) 9.2 rms / -8.0; (iii) accepted 10.5; inside 89.0% (48 s)
-      noisy 3/10: tail C6 2.1 at g 2.00 (g 2 A (lower bound)); (b) 124; (iv) median -10.1 (truth -30.6); (iv) 24.5 rms / +21.2; (iii) accepted 12.1; inside 44.0% (83 s)
-      noisy 4/10: tail C6 106.0 at g 5.00 (g 5 A (upper bound)); (b) 54; (iv) median -30.6 (truth -30.6); (iv) 5.0 rms / +0.0; (iii) accepted 12.0; inside 48.7% (93 s)
-      noisy 5/10: tail C6 125.3 at g 5.00 (g 5 A (upper bound)); (b) 100; (iv) median -36.9 (truth -30.6); (iv) 7.8 rms / -6.4; (iii) accepted 12.1; inside 87.5% (109 s)
-      noisy 6/10: tail C6 119.9 at g 5.00 (g 5 A (upper bound)); (b) 146; (iv) median -34.2 (truth -30.6); (iv) 5.8 rms / -3.7; (iii) accepted 11.4; inside 76.4% (125 s)
-      noisy 7/10: tail C6 117.5 at g 5.00 (g 5 A (upper bound)); (b) 108; (iv) median -34.5 (truth -30.6); (iv) 6.0 rms / -4.0; (iii) accepted 13.0; inside 77.7% (137 s)
-      noisy 8/10: tail C6 115.9 at g 5.00 (g 5 A (upper bound)); (b) 103; (iv) median -34.4 (truth -30.6); (iv) 5.8 rms / -3.7; (iii) accepted 12.0; inside 76.0% (153 s)
-      noisy 9/10: tail C6 122.7 at g 5.00 (g 5 A (upper bound)); (b) 141; (iv) median -34.7 (truth -30.6); (iv) 6.2 rms / -4.3; (iii) accepted 11.4; inside 79.5% (171 s)
-      noisy 10/10: tail C6 108.2 at g 5.00 (g 5 A (upper bound)); (b) 94; (iv) median -30.5 (truth -30.7); (iv) 4.8 rms / +0.1; (iii) accepted 15.5; inside 44.8% (184 s)
+      noisy 2/10: tail C6 128.9 at g 5.00 (g 5 A (upper bound)); (b) 133; (iv) median -38.5 (truth -30.6); (iv) 9.2 rms / -8.0; (iii) accepted 10.5; inside 89.0% (44 s)
+      noisy 3/10: tail C6 2.1 at g 2.00 (g 2 A (lower bound)); (b) 124; (iv) median -10.1 (truth -30.6); (iv) 24.5 rms / +21.2; (iii) accepted 12.1; inside 44.0% (79 s)
+      noisy 4/10: tail C6 106.0 at g 5.00 (g 5 A (upper bound)); (b) 54; (iv) median -30.6 (truth -30.6); (iv) 5.0 rms / +0.0; (iii) accepted 12.0; inside 48.7% (89 s)
+      noisy 5/10: tail C6 125.3 at g 5.00 (g 5 A (upper bound)); (b) 100; (iv) median -36.9 (truth -30.6); (iv) 7.8 rms / -6.4; (iii) accepted 12.1; inside 87.5% (104 s)
+      noisy 6/10: tail C6 119.9 at g 5.00 (g 5 A (upper bound)); (b) 146; (iv) median -34.2 (truth -30.6); (iv) 5.8 rms / -3.7; (iii) accepted 11.4; inside 76.4% (117 s)
+      noisy 7/10: tail C6 117.5 at g 5.00 (g 5 A (upper bound)); (b) 108; (iv) median -34.5 (truth -30.6); (iv) 6.0 rms / -4.0; (iii) accepted 13.0; inside 77.7% (127 s)
+      noisy 8/10: tail C6 115.9 at g 5.00 (g 5 A (upper bound)); (b) 103; (iv) median -34.4 (truth -30.6); (iv) 5.8 rms / -3.7; (iii) accepted 12.0; inside 76.0% (138 s)
+      noisy 9/10: tail C6 122.7 at g 5.00 (g 5 A (upper bound)); (b) 141; (iv) median -34.7 (truth -30.6); (iv) 6.2 rms / -4.3; (iii) accepted 11.4; inside 79.5% (153 s)
+      noisy 10/10: tail C6 108.2 at g 5.00 (g 5 A (upper bound)); (b) 94; (iv) median -30.5 (truth -30.7); (iv) 4.8 rms / +0.1; (iii) accepted 15.5; inside 44.8% (164 s)
   ok   twin_pyramid_tail, noisy: a cold decompose() of 2 noisy versions gives the warm refit's medians of (i), (ii), (iv): largest difference 0.002 meV (accepted 0.05); tail modes cold g 5.00, g 5.00; (a) 91, 50
   note twin_pyramid_tail, noisy, 9 of 10 draws with the tail point at g 5 A (upper bound): C6 +106 to +131 eV A^6, (b) +54 to +146; mean truth error rms / bias at the force minimum: (i) 36.8 / +31.9; (ii) 36.9 / +32.0; (iii) 12.4 / +9.1; (iv) 6.6 / -4.1; (v) 33.5 / -31.7; (iv) median -38 to -30; truth inside the envelope 44.8%-89.0%; (iii) accepted
   note twin_pyramid_tail, noisy, 1 of 10 draws with the tail point at g 2 A (lower bound): C6 +2 eV A^6, (b) +124; mean truth error rms / bias at the force minimum: (i) 37.2 / +32.1; (ii) 49.4 / +42.4; (iii) 12.1 / +9.0; (iv) 24.5 / +21.2; (v) 33.4 / -31.6; (iv) median -10; truth inside the envelope 44.0%-44.0%; (iii) accepted
   note twin_pyramid_tail, noisy: (b) fires in 10 of 10 draws in every mode, so (b) does not tell the modes apart; the noise-free stored volume sits in the g 5 A mode; the real full volume's tail fit is inside its bounds and unimodal over its bootstrap (part 1)
   note twin_pyramid_tail, noisy, spread over the versions (meV): (i) median sd 0.82 (fit only 0.75; shift -0.30), deepest sd 0.65 (shift -1.59), per pixel 0.96; (ii) median sd 4.05 (fit only 3.97; shift +1.12), deepest sd 0.67 (shift -1.45), per pixel 4.34; (iv) median sd 8.23 (fit only 8.20; shift +1.97), deepest sd 20.10 (shift +3.43), per pixel 7.97; (v) median sd 0.12 (fit only 0.00; shift +0.02), deepest sd 0.34 (shift -0.63), per pixel 0.78; (iii) fixed set: median edges sd 0.72 / 0.70, deepest 1.63 / 3.22; (iii) set recomputed per draw: n within 185 [4, 4, 4, 3, 4, 3, 3, 3, 4, 3], set changed in 5 of 10, median edges sd 0.72 / 0.70 (shift +0.21 / +0.13); tail C6 107.7 +- 38.0 eV A^6 [2.1, 131.0], g 4.70 +- 0.95 [2.00, 5.00] (on 2 A 1, on 5 A 9), (b) 112 +- 27
    the bootstrap around noisy version 1's own cold decomposition (8 draws), against the spread over the 10 versions:
-      draw 1/8: tail C6 136.3 g 5.00; (b) 131; (iv) median -39.8 (5 s)
-      draw 2/8: tail C6 109.5 g 5.00; (b) 71; (iv) median -30.8 (10 s)
-      draw 3/8: tail C6 110.9 g 5.00; (b) 60; (iv) median -31.5 (16 s)
-      draw 4/8: tail C6 126.0 g 5.00; (b) 57; (iv) median -35.3 (21 s)
-      draw 5/8: tail C6 122.1 g 5.00; (b) 119; (iv) median -34.7 (25 s)
-      draw 6/8: tail C6 127.1 g 5.00; (b) 94; (iv) median -37.4 (32 s)
-      draw 7/8: tail C6 138.7 g 5.00; (b) 138; (iv) median -40.9 (38 s)
-      draw 8/8: tail C6 137.8 g 5.00; (b) 135; (iv) median -39.5 (43 s)
+      draw 1/8: tail C6 136.3 g 5.00; (b) 131; (iv) median -39.8 (4 s)
+      draw 2/8: tail C6 109.5 g 5.00; (b) 71; (iv) median -30.8 (8 s)
+      draw 3/8: tail C6 110.9 g 5.00; (b) 60; (iv) median -31.5 (12 s)
+      draw 4/8: tail C6 126.0 g 5.00; (b) 57; (iv) median -35.3 (17 s)
+      draw 5/8: tail C6 122.1 g 5.00; (b) 119; (iv) median -34.7 (20 s)
+      draw 6/8: tail C6 127.1 g 5.00; (b) 94; (iv) median -37.4 (26 s)
+      draw 7/8: tail C6 138.7 g 5.00; (b) 138; (iv) median -40.9 (31 s)
+      draw 8/8: tail C6 137.8 g 5.00; (b) 135; (iv) median -39.5 (35 s)
   note the bootstrap is self-consistent under the planes model (it tests the procedure, not the real noise): bootstrap sd / spread over the noisy versions, median at the force minimum: (i) 1.32, (ii) 0.21, (iv) 0.46, (v) 0.87; per pixel: (i) 1.19, (ii) 0.21, (iv) 0.46, (v) 0.96 (95% sampling interval of one ratio if equal: 0.46-2.05); bootstrap mean shifts from its base: (i) +0.19, (ii) +0.25, (iv) +1.63, (v) +0.11; base tail g 5.00; bootstrap g on its bounds: 0 at 2 A, 8 at 5 A
-  note twin_pyramid_tail: 364 s; peak memory so far 1490 MB
+  note twin_pyramid_tail: 300 s; peak memory so far 1291 MB
   GATE 3 (reported, not a check): NOT MET. Share of the mask's pixels whose true apex lies inside the hypotheses' envelope at the force minimum, noise-free stored volumes: twin_sphere 93.3% (closest plane 93.4%); twin_pyramid 0.0% (closest plane 0.0%); twin_pyramid_tail 75.7% (closest plane 68.4%); twin_pyramid_tail under real-level noise: 71.3% on average over 10 noisy versions (range 44.0%-89.0%; by mode: g 5 A (upper bound) 45%-89%, g 2 A (lower bound) 44%-44%). No band is validated.
 
 3. End to end: cached lateral-model runs, rebuilt from their saved columns (no simulator, nothing written to the cache), each at its own survey placement
-   decomposed simulator default, 163s run, seed 1, survey placement at (9.901, 9.969) 26.84 deg in 61 s
-   decomposed simulator default, 163s run, seed 1, stored placement at (9.939, 9.961) 26.90 deg in 56 s
+   decomposed simulator default, 163s run, seed 1, survey placement at (9.901, 9.969) 26.84 deg in 50 s
+   decomposed simulator default, 163s run, seed 1, stored placement at (9.939, 9.961) 26.90 deg in 60 s
    (a) bootstrap of the 163s run, seed 1: 8 draws, columns redrawn and rebuilt, all 12 CO points refitted
-      draw 1/8: tail C6 149.1 g 4.84; (b) 276; (iv) median -33.7; (iii) within 185: 7 (24 s)
-      draw 2/8: tail C6 39.5 g 3.33; (b) 304; (iv) median -30.9; (iii) within 185: 8 (47 s)
-      draw 3/8: tail C6 25.9 g 3.02; (b) 279; (iv) median -29.7; (iii) within 185: 6 (71 s)
-      draw 4/8: tail C6 28.8 g 3.02; (b) 546; (iv) median -24.8; (iii) within 185: 4 (97 s)
-      draw 5/8: tail C6 6.2 g 2.00; (b) 277; (iv) median -16.4; (iii) within 185: 6 (121 s)
-      draw 6/8: tail C6 74.7 g 4.08; (b) 239; (iv) median -28.2; (iii) within 185: 8 (145 s)
-      draw 7/8: tail C6 62.6 g 3.89; (b) 293; (iv) median -32.3; (iii) within 185: 8 (170 s)
-      draw 8/8: tail C6 35.7 g 3.29; (b) 417; (iv) median -28.4; (iii) within 185: 7 (191 s)
+      draw 1/8: tail C6 149.1 g 4.84; (b) 276; (iv) median -33.7; (iii) within 185: 7 (23 s)
+      draw 2/8: tail C6 39.5 g 3.33; (b) 304; (iv) median -30.9; (iii) within 185: 8 (44 s)
+      draw 3/8: tail C6 25.9 g 3.02; (b) 279; (iv) median -29.7; (iii) within 185: 6 (63 s)
+      draw 4/8: tail C6 28.8 g 3.02; (b) 546; (iv) median -24.8; (iii) within 185: 4 (87 s)
+      draw 5/8: tail C6 6.2 g 2.00; (b) 277; (iv) median -16.4; (iii) within 185: 6 (106 s)
+      draw 6/8: tail C6 74.7 g 4.08; (b) 239; (iv) median -28.2; (iii) within 185: 8 (124 s)
+      draw 7/8: tail C6 62.6 g 3.89; (b) 293; (iv) median -32.3; (iii) within 185: 8 (140 s)
+      draw 8/8: tail C6 35.7 g 3.29; (b) 417; (iv) median -28.4; (iii) within 185: 7 (157 s)
   ok   real 163 s run: the input's molecule-specific energy and force are its own frequency shift converted ((df - substrate) @ to_energy.T, to_force.T)
   ok   real 163 s run, recomputed independently (own sphere sums and convention; the run's own mask and force minimum): (i) +4.622 / -6.644; (iv) -33.788 / -66.403; (v) -42.057 / -87.236 (median / deepest at the force minimum); largest difference from decompose's 1.5e-06 meV
-   decomposed simulator default, 163s run, seed 2, survey placement at (9.901, 9.969) 26.85 deg in 83 s
-   decomposed simulator default, 163s run, seed 3, survey placement at (9.900, 9.969) 26.85 deg in 75 s
-   decomposed simulator default, 578s run, seed 1, survey placement at (9.901, 9.969) 26.84 deg in 77 s
-   decomposed simulator default, 578s run, seed 1, stored placement at (9.939, 9.961) 26.90 deg in 73 s
-   decomposed simulator default, 578s run, seed 2, survey placement at (9.901, 9.969) 26.85 deg in 85 s
-   decomposed simulator default, 578s run, seed 3, survey placement at (9.900, 9.969) 26.85 deg in 73 s
+   decomposed simulator default, 163s run, seed 2, survey placement at (9.901, 9.969) 26.85 deg in 61 s
+   decomposed simulator default, 163s run, seed 3, survey placement at (9.900, 9.969) 26.85 deg in 54 s
+   decomposed simulator default, 578s run, seed 1, survey placement at (9.901, 9.969) 26.84 deg in 57 s
+   decomposed simulator default, 578s run, seed 1, stored placement at (9.939, 9.961) 26.90 deg in 58 s
+   decomposed simulator default, 578s run, seed 2, survey placement at (9.901, 9.969) 26.85 deg in 63 s
+   decomposed simulator default, 578s run, seed 3, survey placement at (9.900, 9.969) 26.85 deg in 56 s
   ok   simulator default, 163s seed 1 (163.0 s + survey pass 48.0 s = 211.1 s; key e3a7b38eb397a172): the rebuilt estimate scores 2.1052 meV, as cached (2.1052; difference +0.0e+00, accepted 1e-3; the cause of differences above 1e-9 is not established)
   ok   simulator default, 163s seed 1: the decomposition stops before its evaluation limit with finite values; tail C6 55.0 eV A^6 at g 3.67 A, (b) 357.3, (a) 156.5 (neither calibrated on an estimate)
   note simulator default, 163s seed 1: on a bound of the box: plain none; tail ['R lo']; (iii) metal point on a bound of its 1.5-5 A box in 10 of 12 grid fits (6 of the 8 within 185); best map CO 25 at g 3.1 inside the box
@@ -295,9 +295,9 @@ twin_pyramid_tail, stored volume (noise-free): placement (10.400, 9.500) A, 17.0
   note simulator default, 163s: REPEATED acquisitions, seeds [1, 2, 3] (each at its own survey placement): per hypothesis the median at the force minimum per seed, sd over seeds, per-pixel sd over seeds (median over the mask), end-to-end rms per seed: (i) +4.6, +21.5, +11.3 (sd 8.51; per pixel 8.82; rms 3.1, 25.2, 11.0); (ii) +7.2, +7.6, +4.0 (sd 1.99; per pixel 2.46; rms 4.8, 5.0, 7.7); (iii) -30.7, -28.1, -31.7 (sd 1.86; per pixel 2.74; rms 3.2, 5.6, 6.0); (iv) -33.8, -31.8, -34.3 (sd 1.33; per pixel 2.37; rms 2.8, 4.9, 4.4); (v) -42.1, -41.9, -42.5 (sd 0.31; per pixel 1.85; rms 2.6, 2.9, 3.5); tail C6 55.0, 67.0, 53.9 at g 3.67, 3.88, 3.66; (iii) best ['CO 25 at g 3.1', 'CO 30 at g 3.4', 'CO 35 at g 3.4'], n within 185 [8, 8, 8]
   note simulator default, 578s: REPEATED acquisitions, seeds [1, 2, 3] (each at its own survey placement): per hypothesis the median at the force minimum per seed, sd over seeds, per-pixel sd over seeds (median over the mask), end-to-end rms per seed: (i) +7.9, +5.0, +5.4 (sd 1.54; per pixel 1.87; rms 4.1, 3.0, 3.2); (ii) +7.0, +7.5, +6.4 (sd 0.55; per pixel 1.20; rms 5.0, 4.3, 6.4); (iii) -30.9, -30.0, -30.9 (sd 0.50; per pixel 1.16; rms 3.5, 3.2, 5.1); (iv) -34.0, -33.9, -35.4 (sd 0.89; per pixel 1.56; rms 2.9, 2.6, 5.0); (v) -42.4, -42.2, -42.2 (sd 0.13; per pixel 1.09; rms 2.4, 2.3, 2.4); tail C6 54.4, 54.7, 62.4 at g 3.66, 3.64, 3.77; (iii) best ['CO 25 at g 3.1', 'CO 25 at g 3.1', 'CO 35 at g 3.4'], n within 185 [7, 7, 8]
   note real, 163 s: the bootstrap against the repeated acquisitions (sd of the median at the force minimum; per pixel): (i) 5.59 vs 8.51; 6.54 vs 8.82; (ii) 6.30 vs 1.99; 7.71 vs 2.46; (iv) 5.44 vs 1.33; 7.61 vs 2.37; (v) 0.59 vs 0.31; 1.95 vs 1.85 (3 seeds: each sd known to about +-50%)
-  note simulator default: 801 s; peak memory so far 1490 MB
-   decomposed twin sphere, 163s run, seed 1, survey placement at (9.900, 10.000) 12.00 deg in 53 s
-   decomposed twin sphere, 578s run, seed 1, survey placement at (9.900, 10.000) 12.00 deg in 52 s
+  note simulator default: 637 s; peak memory so far 1291 MB
+   decomposed twin sphere, 163s run, seed 1, survey placement at (9.900, 10.000) 12.00 deg in 34 s
+   decomposed twin sphere, 578s run, seed 1, survey placement at (9.900, 10.000) 12.00 deg in 36 s
   ok   twin sphere, 163s seed 1 (162.9 s + survey pass 48.0 s = 210.9 s; key 32dbd11fed2f9f16): the rebuilt estimate scores 2.1514 meV, as cached (2.1514; difference +0.0e+00, accepted 1e-3; the cause of differences above 1e-9 is not established)
   ok   twin sphere, 163s seed 1: the decomposition stops before its evaluation limit with finite values; tail C6 0.0 eV A^6 at g 5.00 A, (b) 0.0, (a) 269.1 (neither calibrated on an estimate)
   note twin sphere, 163s seed 1: on a bound of the box: plain ['R lo']; tail ['R lo', 'C6 lo', 'g hi'] (the tail point's g on its bound: the term is not identified) (the tail point vanished, C6 = 0); (iii) metal point on a bound of its 1.5-5 A box in 10 of 12 grid fits (0 of the 0 within 185); best map CO 25 at g 3.7 on its hi bound
@@ -314,9 +314,9 @@ twin_pyramid_tail, stored volume (noise-free): placement (10.400, 9.500) A, 17.0
   note twin sphere, 578s seed 1: (iii) selection: best CO 25 at g 3.7 (full volume CO 25 at g 3.7); within 185 0 (full 0); best minus best 3.8 rms (a change of selection, not an acquisition error); per point accepted on either side: 
   note twin sphere, 578s seed 1: against the truth, rms and bias at the force minimum (closest plane): (i) 6.4 rms, bias -6.1 (8.0 / -7.5); (ii) 6.4 rms, bias -6.1 (8.0 / -7.5); (iii) rejected: none of 12 grid fits within 185 of the tail fit (best CO 25 at g 3.7, chi^2 +592.8) [aside: that map is 24.0 rms off]; (iv) 6.4 rms, bias -6.1 (8.0 / -7.5); (v) 31.2 rms, bias -29.8 (36.1 / -34.0)
   note twin sphere, 578s seed 1: truth inside the envelope (185): 0.0% at the force minimum; between (iv) and (i): 0.0%
-  note twin sphere: 114 s; peak memory so far 1490 MB
-   decomposed twin pyramid, 163s run, seed 1, survey placement at (10.400, 9.500) 17.00 deg in 69 s
-   decomposed twin pyramid, 578s run, seed 1, survey placement at (10.400, 9.500) 17.00 deg in 79 s
+  note twin sphere: 77 s; peak memory so far 1291 MB
+   decomposed twin pyramid, 163s run, seed 1, survey placement at (10.400, 9.500) 17.00 deg in 46 s
+   decomposed twin pyramid, 578s run, seed 1, survey placement at (10.400, 9.500) 17.00 deg in 58 s
   ok   twin pyramid, 163s seed 1 (162.9 s + survey pass 48.0 s = 211.0 s; key 985e67679fadbfc2): the rebuilt estimate scores 1.9749 meV, as cached (1.9749; difference +0.0e+00, accepted 1e-3; the cause of differences above 1e-9 is not established)
   ok   twin pyramid, 163s seed 1: the decomposition stops before its evaluation limit with finite values; tail C6 0.0 eV A^6 at g 5.00 A, (b) 0.0, (a) 384.4 (neither calibrated on an estimate)
   note twin pyramid, 163s seed 1: on a bound of the box: plain none; tail ['C6 lo', 'g hi'] (the tail point's g on its bound: the term is not identified) (the tail point vanished, C6 = 0); (iii) metal point on a bound of its 1.5-5 A box in 11 of 12 grid fits (0 of the 0 within 185); best map CO 25 at g 3.7 inside the box
@@ -333,11 +333,11 @@ twin_pyramid_tail, stored volume (noise-free): placement (10.400, 9.500) A, 17.0
   note twin pyramid, 578s seed 1: (iii) selection: best CO 25 at g 3.7 (full volume CO 25 at g 3.7); within 185 0 (full 0); best minus best 2.9 rms (a change of selection, not an acquisition error); per point accepted on either side: 
   note twin pyramid, 578s seed 1: against the truth, rms and bias at the force minimum (closest plane): (i) 8.6 rms, bias -7.4 (10.0 / -8.7); (ii) 8.6 rms, bias -7.4 (10.0 / -8.7); (iii) rejected: none of 12 grid fits within 185 of the tail fit (best CO 25 at g 3.7, chi^2 +1060.8) [aside: that map is 25.5 rms off]; (iv) 8.6 rms, bias -7.4 (10.0 / -8.7); (v) 32.8 rms, bias -31.4 (37.2 / -35.1)
   note twin pyramid, 578s seed 1: truth inside the envelope (185): 0.0% at the force minimum; between (iv) and (i): 0.0%
-  note twin pyramid: 156 s; peak memory so far 1490 MB
-   decomposed twin pyramid tail, 163s run, seed 1, survey placement at (10.400, 9.500) 17.00 deg in 88 s
-   decomposed twin pyramid tail, 163s run, seed 2, survey placement at (10.400, 9.500) 17.00 deg in 108 s
-   decomposed twin pyramid tail, 163s run, seed 3, survey placement at (10.400, 9.500) 17.00 deg in 107 s
-   decomposed twin pyramid tail, 578s run, seed 1, survey placement at (10.400, 9.500) 17.00 deg in 93 s
+  note twin pyramid: 111 s; peak memory so far 1291 MB
+   decomposed twin pyramid tail, 163s run, seed 1, survey placement at (10.400, 9.500) 17.00 deg in 51 s
+   decomposed twin pyramid tail, 163s run, seed 2, survey placement at (10.400, 9.500) 17.00 deg in 71 s
+   decomposed twin pyramid tail, 163s run, seed 3, survey placement at (10.400, 9.500) 17.00 deg in 70 s
+   decomposed twin pyramid tail, 578s run, seed 1, survey placement at (10.400, 9.500) 17.00 deg in 70 s
   ok   twin pyramid tail, 163s seed 1 (162.9 s + survey pass 48.0 s = 211.0 s; key 3ecfd7a035aa2958): the rebuilt estimate scores 1.9307 meV, as cached (1.9307; difference +0.0e+00, accepted 1e-3; the cause of differences above 1e-9 is not established)
   ok   twin pyramid tail, 163s seed 1: the decomposition stops before its evaluation limit with finite values; tail C6 77.4 eV A^6 at g 5.00 A, (b) 17.3, (a) 446.0 (neither calibrated on an estimate)
   note twin pyramid tail, 163s seed 1: on a bound of the box: plain none; tail ['g hi'] (the tail point's g on its bound: the term is not identified); (iii) metal point on a bound of its 1.5-5 A box in 8 of 12 grid fits (1 of the 3 within 185); best map CO 25 at g 3.7 inside the box
@@ -371,14 +371,14 @@ twin_pyramid_tail, stored volume (noise-free): placement (10.400, 9.500) A, 17.0
   note twin pyramid tail, 578s seed 1: against the truth, rms and bias at the force minimum (closest plane): (i) 41.7 rms, bias +36.6 (55.4 / +47.1); (ii) 41.2 rms, bias +36.4 (54.6 / +46.6); (iii) 14.3 rms, bias +11.9 (18.8 / +15.4); (iv) 22.7 rms, bias +19.5 (30.8 / +25.7); (v) 32.5 rms, bias -30.9 (36.7 / -34.4)
   note twin pyramid tail, 578s seed 1: truth inside the envelope (185): 33.2% at the force minimum; between (iv) and (i): 3.5%
   note twin pyramid tail, 163s: REPEATED acquisitions, seeds [1, 2, 3] (each at its own survey placement): per hypothesis the median at the force minimum per seed, sd over seeds, per-pixel sd over seeds (median over the mask), end-to-end rms per seed: (i) +3.5, +13.7, +4.2 (sd 5.71; per pixel 5.66; rms 3.5, 14.3, 5.1); (ii) +3.4, +13.0, +2.3 (sd 5.90; per pixel 6.01; rms 3.4, 13.5, 2.8); (iii) -19.9, -12.0, -19.5 (sd 4.41; per pixel 4.70; rms 6.1, 10.8, 5.2); (iv) -19.6, -4.4, -23.5 (sd 10.07; per pixel 10.22; rms 16.6, 32.1, 10.6); (v) -59.2, -61.1, -61.0 (sd 1.07; per pixel 1.90; rms 2.2, 2.1, 3.0); tail C6 77.4, 60.4, 93.1 at g 5.00, 5.00, 5.00; (iii) best ['CO 25 at g 3.7', 'CO 25 at g 3.7', 'CO 25 at g 3.7'], n within 185 [3, 3, 5]
-  note twin pyramid tail: 412 s; peak memory so far 1490 MB
+  note twin pyramid tail: 275 s; peak memory so far 1291 MB
 
 4b. How far the survey placement moves each hypothesis's apex (full stored volumes)
-   decomposed real, full stored volume, survey placement at (9.901, 9.969) 26.84 deg in 78 s
+   decomposed real, full stored volume, survey placement at (9.901, 9.969) 26.84 deg in 59 s
   ok   real: the decomposition at the survey placement stops before its evaluation limit (0.040 A, -0.051 deg from the stored-current placement; survey pass 48.0 s simulated)
   note real: apex at the survey placement minus at the stored-current placement, force minimum (meV): (i) rms 0.0 mean +0.0 (median -0.0, deepest +0.0); (ii) rms 0.4 mean +0.0 (median +0.1, deepest -0.2); (iii) at CO 30 at g 3.1 rms 0.2 mean +0.0 (median -0.0, deepest +0.0); (iv) rms 0.2 mean +0.0 (median +0.0, deepest +0.1); (v) rms 0.0 mean +0.0 (median +0.0, deepest +0.0)
   note real: tail fit at the survey placement C6 50.1 eV A^6 at g 3.52 A, (b) 1250.6 (stored: 50.6 at 3.52, (b) 1257.7)
-   decomposed twin_pyramid_tail, stored volume (noise-free), survey placement at (10.400, 9.500) 17.00 deg in 115 s
+   decomposed twin_pyramid_tail, stored volume (noise-free), survey placement at (10.400, 9.500) 17.00 deg in 80 s
   ok   twin_pyramid_tail: the decomposition at the survey placement stops before its evaluation limit (0.000 A, +0.002 deg from the stored-current placement; survey pass 48.0 s simulated) (sanity: on a twin the survey placement is exact by construction)
   note twin_pyramid_tail: apex at the survey placement minus at the stored-current placement, force minimum (meV): (i) rms 0.0 mean +0.0 (median +0.0, deepest +0.0); (ii) rms 0.0 mean +0.0 (median +0.0, deepest -0.0); (iii) at CO 25 at g 3.7 rms 0.0 mean -0.0 (median -0.0, deepest -0.0); (iv) rms 0.0 mean -0.0 (median -0.0, deepest -0.0); (v) rms 0.0 mean +0.0 (median +0.0, deepest +0.0)
   note twin_pyramid_tail: tail fit at the survey placement C6 118.1 eV A^6 at g 5.00 A, (b) 98.0 (stored: 118.0 at 5.00, (b) 97.8)
@@ -390,9 +390,27 @@ twin_pyramid_tail, stored volume (noise-free): placement (10.400, 9.500) A, 17.0
   ok   (format) real_fast_163s.json: errors holds acquisition_end_to_end, acquisition_only, survey_vs_stored, statistical, repeated_acquisitions, non-empty
   ok   ps35/study_apex_tail.py unchanged: md5 acbbc837d99060e9239067cc68a6053e
   ok   files this run (and its survey child processes) opened for writing in the project: ['data/derived/decomposition/check_decompose.log', 'data/derived/decomposition/real.json', 'data/derived/decomposition/real.npz', 'data/derived/decomposition/real_fast_163s.json', 'data/derived/decomposition/real_fast_163s.npz', 'data/derived/decomposition/survey_real_0.5A.json', 'data/derived/decomposition/survey_real_0.5A_seed2.json', 'data/derived/decomposition/survey_real_0.5A_seed3.json', 'data/derived/decomposition/survey_real_1A.json', 'data/derived/decomposition/survey_twin_pyramid_0.5A.json', 'data/derived/decomposition/survey_twin_pyramid_tail_0.5A.json', 'data/derived/decomposition/survey_twin_pyramid_tail_0.5A_seed2.json', 'data/derived/decomposition/survey_twin_pyramid_tail_0.5A_seed3.json', 'data/derived/decomposition/survey_twin_sphere_0.5A.json', 'data/derived/decomposition/twins.json', 'figures/decomposition.png']; outside the allowed list: none (recorded with an audit hook on every open; outside the project only matplotlib's own cache may be written)
-  note files opened for writing outside the project: ['../../../../dev/null']
-  note project files changed during this run by other processes (not opened for writing by this run): 3, e.g. ['PS3.5_PLAN.md', 'figures/gate2_error_vs_time.png', 'figures/gate2_error_vs_time_cases.png'] (not scanned: data/derived/benchmark, the robustness sweep's; .DS_Store)
+  note files opened for writing outside the project: ['/dev/null']
+  note project files changed during this run by other processes (not opened for writing by this run): 0 (not scanned: data/derived/benchmark, the robustness sweep's; .DS_Store)
   note md5 of study_apex_tail.py at the start acbbc837d99060e9239067cc68a6053e; of decompose.py at the end 8f7154bb8aeba89448dd1a13cf0ce8bb
-  note time per part (s): survey 101, reproduction 637, twins 542, end to end 1484, survey effect 194, deliverables 1; total 2959 s; peak memory 1490 MB
+  note time per part (s): survey 95, reproduction 438, twins 425, end to end 1100, survey effect 139, deliverables 1; total 2199 s; peak memory 1291 MB
 
 RESULT: all checks passed (82 checks)
+     2199.29 real      2185.39 user        26.63 sys
+          1290518528  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1239462  page reclaims
+                1188  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+               14822  voluntary context switches
+             3561726  involuntary context switches
+      17631240059208  instructions retired
+       5722200292576  cycles elapsed
+          1959397440  peak memory footprint

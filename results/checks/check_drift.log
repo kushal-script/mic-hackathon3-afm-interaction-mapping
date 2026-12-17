@@ -30,21 +30,21 @@
    ok   a patch at (2, 2), where the current is about 1 pA: predicted precision 0.03 A, reference marked unusable; the check was declined, cost no time and switched nothing on
 
 RESULT: all checks passed
-      183.09 real       182.31 user         0.29 sys
-          1122598912  maximum resident set size
+      209.40 real       209.09 user         0.30 sys
+          1119862784  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-               86437  page reclaims
-                   4  page faults
+               87107  page reclaims
+                  87  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                   5  voluntary context switches
-               17518  involuntary context switches
-       2825005724932  instructions retired
-        688174004875  cycles elapsed
-          1111770432  peak memory footprint
+                  14  voluntary context switches
+                5701  involuntary context switches
+       2828465270327  instructions retired
+        681809396600  cycles elapsed
+          1111885144  peak memory footprint

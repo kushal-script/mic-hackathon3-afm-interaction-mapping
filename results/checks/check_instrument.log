@@ -20,22 +20,28 @@
    ok   simulator defaults (Q 3,000, 15 ms): per-pixel RMS error 0.048 Hz, mean error bar 0.050 Hz, 95% bands cover 96% (accept 90-98%); 6.23 s for 200 pixels
    ok   Q 10,000, 10 ms, stronger PLL: per-pixel RMS error 0.039 Hz, mean error bar 0.039 Hz, 95% bands cover 94% (accept 90-98%); 6.15 s for 200 pixels
 
+5. The damping's reliability test (calibrate: max_rel_se, min_step_hz) and its fallbacks
+   ok   part 2's nine calibrations passed: relative error of the damping at most 0.025 (limit 0.1), fitted step at least 5.5 Hz (limit 0.6 Hz); no fallback, 3410 calls each
+   ok   a file in TipVoxel's format without 'spring_constant' is refused with a message naming it, and opens with stiffness_n_per_m=1800
+   ok   almost no lateral contrast (lateral steps: relative error 0.41-0.84, fitted step 0.02-0.16 Hz): flagged, and height steps recover Q within 2.2% (accept 5%; their relative error, the fit's own doubled, at most 0.031), three seeds; 5.0 s more
+   ok   with ring_down_q=3100 that Q is used instead (calibrated Q 3100.0), with no further reading (3410 calls, as when the test passes)
+
 RESULT: all checks passed
-       29.34 real        29.17 user         0.15 sys
-          1123598336  maximum resident set size
+       45.61 real        45.38 user         0.22 sys
+          1107820544  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-               82177  page reclaims
-                  11  page faults
+               90315  page reclaims
+                  83  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                   9  voluntary context switches
-                4222  involuntary context switches
-        438197411052  instructions retired
-        110508195357  cycles elapsed
-          1091650880  peak memory footprint
+                  11  voluntary context switches
+                3440  involuntary context switches
+        681586678822  instructions retired
+        168107671116  cycles elapsed
+          1213580704  peak memory footprint

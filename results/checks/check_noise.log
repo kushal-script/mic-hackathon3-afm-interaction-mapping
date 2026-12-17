@@ -36,22 +36,25 @@
    ok   Q 10,000: 0.5 s column + 20 ms hold, RMS error 0.027 Hz, error at the closest plane 0.033 Hz, 95% bands cover 96% (accept 90-99%)
    ok   Q 3,000: 0.5 s column + 20 ms hold, RMS error 0.038 Hz, error at the closest plane 0.057 Hz, 95% bands cover 95% (accept 90-99%)
 
+5. Sensor constants from a file without 'spring_constant'
+   ok   refused with a message naming the attribute; with stiffness_n_per_m=2080 it gives the same model as the constants above (thermal density 7.923 mHz/rtHz at Q 3,000)
+
 RESULT: all checks passed
-        1.31 real         1.24 user         0.05 sys
-           227328000  maximum resident set size
+        1.36 real         1.27 user         0.06 sys
+           227803136  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-               25434  page reclaims
-                  83  page faults
+               25544  page reclaims
+                  25  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                  18  voluntary context switches
-                 118  involuntary context switches
-         19590033268  instructions retired
-          4844701499  cycles elapsed
-           197493432  peak memory footprint
+                  91  voluntary context switches
+                  32  involuntary context switches
+         19637648097  instructions retired
+          4955164419  cycles elapsed
+           197870264  peak memory footprint

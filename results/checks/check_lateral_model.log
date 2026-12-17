@@ -30,22 +30,28 @@
    ok   in the runs, from measured columns alone: a 2 A grid is too coarse below 0.7 to 1.4 A, a 1 A grid below 0.2 to 1.0 A (check table: 2 and 1 A)
    note 'active beats uniform': the plan expected adaptive placement to win. It does not on this sample (study_adaptive_placement.py: 28% less time for 36% more energy error); what wins is the model, on a uniform grid of short columns
 
+5. Any substrate region
+   ok   the four corner squares: the same four blocks in the same order as before, equally large, so no weights
+   ok   a band, an L and a plus sign (three parts, 1145 pixels): 6 rectangular blocks that cover the region once each
+   ok   on the uneven 6 x 7 grid, the variance of the mean over three blocks of 6, 2 and 3 positions, weighted by size, equals the plain formula (difference 5e-16)
+   ok   extra columns in parts of 9 and 18 pixels (2 and 3 columns): weighted, their mean is the mean over the region's pixels (3.000); unweighted, the plain mean (2.800); the volume itself is the same
+
 RESULT: all checks passed
-       22.05 real        21.32 user         0.41 sys
-          2554167296  maximum resident set size
+       23.50 real        22.61 user         0.45 sys
+          1920892928  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-              212675  page reclaims
-                 258  page faults
+              224596  page reclaims
+                 102  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                2203  voluntary context switches
-                 884  involuntary context switches
-        313702878135  instructions retired
-         81796432139  cycles elapsed
-          2937670296  peak memory footprint
+                2920  voluntary context switches
+                 640  involuntary context switches
+        318649137449  instructions retired
+         83559844290  cycles elapsed
+          2938030744  peak memory footprint

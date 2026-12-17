@@ -18,22 +18,25 @@
    ok   repulsive lobe: reference energy at the closest plane   -545.2 meV (Sader-Jarvis   -540.8); measured columns are off by 7.3 meV RMS over 0-6 A, 11.2 meV at the closest plane; error bars cover 100% (accept 85% or more)
    ok   bare gold corner: reference energy at the closest plane   -504.0 meV (Sader-Jarvis   -504.2); measured columns are off by 3.4 meV RMS over 0-6 A, 5.8 meV at the closest plane; error bars cover 100% (accept 85% or more)
 
+5. Sensor constants from a file
+   ok   the real file's stiffness by default (2080 N/m) or the one passed in; a file without 'spring_constant' is refused with a message naming it, and opens with stiffness_n_per_m: Sensor(f0_hz=25000.0, stiffness_n_per_m=1800.0, amplitude_a=0.5)
+
 RESULT: all checks passed
-        5.16 real         5.02 user         0.13 sys
-          1128398848  maximum resident set size
+        5.75 real         5.22 user         0.18 sys
+          1127563264  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-               82850  page reclaims
-                   4  page faults
+               82794  page reclaims
+                   6  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                   6  voluntary context switches
-                 417  involuntary context switches
-         69624990342  instructions retired
-         19356232648  cycles elapsed
-          1096418624  peak memory footprint
+                1666  voluntary context switches
+                 274  involuntary context switches
+         70003800715  instructions retired
+         19729198297  cycles elapsed
+          1095386432  peak memory footprint

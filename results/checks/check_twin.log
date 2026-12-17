@@ -45,7 +45,7 @@
    fitted to the molecule-specific frequency shift (tip body + apex + dipole) in 3-7.5 A every 8th pixel; apex = molecule-specific energy - sphere,
    scored at the closest plane against the true apex + dipole, both in reference.py's convention, over the molecule (true energy below -20 meV)
    ok   twin_sphere (true C 14000, R 6, h0 6): recovered C 13997 meV A^3, R 6.00 A, h0 6.00 A, offset (-0.00, -0.00) A; noise-free chi^2 0 over 16875 values at 0.04 Hz; apex error at the closest plane 0.00 meV rms, 0.00 max (true apex + dipole -62.8 to -0.9 meV); parameters within 2.1e-04 (accept 1%, and 0.5 meV) (4 s)
-   ok   twin_pyramid: a sphere cannot stand in for this tip body: C 9247 meV A^3, R 14.83 A, h0 6.68 A, offset (+0.59, +0.44) A; noise-free chi^2 1267 over 16875 values at 0.04 Hz; apex error at the closest plane 4.93 meV rms, 9.41 max (true apex + dipole -71.2 to -0.4 meV); that is 8 times the substrate tilt left in the reference's molecule-specific energy (0.60 meV rms) (accept 3 meV rms and 3 times) (3 s)
+   ok   twin_pyramid: a sphere cannot stand in for this tip body: C 9247 meV A^3, R 14.83 A, h0 6.68 A, offset (+0.59, +0.44) A; noise-free chi^2 1267 over 16875 values at 0.04 Hz; apex error at the closest plane 4.93 meV rms, 9.41 max (true apex + dipole -71.2 to -0.4 meV); that is 8 times the substrate tilt left in the reference's molecule-specific energy (0.60 meV rms) (accept 3 meV rms and 3 times) (4 s)
    note twin_pyramid: the same fit to the tip body alone (shape only, no apex or dipole leak): C 14630, R 11.12, h0 7.11; it misplaces 4.71 meV rms (9.00 max) of tip-body energy at the closest plane, out of a true tip-body contrast of -61.9 to -9.2 meV; the misfit in the window is 0.0102 Hz rms per pixel, below the 0.04 Hz noise, chi^2 1105 over 16875 values (4 s)
 
    formula self-consistency (not a test of piece 9): the plan's form, no element weights, fitted to the sphere twin's isolated true tip-body energy
@@ -68,22 +68,27 @@
    ok   twin_pyramid: built in 1 s. Its molecule-specific energy at the closest plane differs from the truth by 0.08 meV rms over the molecule (75% of the frame), 0.53 max, +0.01 at the centre (truth -133.0); without the 5 x 5 kernel above 1 A the difference is 0.001 meV rms, so the kernel's blur is the whole difference (accept 2 and 0.5)
    note twin_pyramid: deepest reference energy -133.0 meV at [10.4, 9.4], truth -133.0; reference substrate -848 meV at the closest plane, truth (corner mean) -848
 
+8. Other geometries (TwinSpec.geometry_path; nothing is written but a temporary .xyz)
+   ok   twin_sphere: its stored spec (written before the option existed) loads with the CoPc geometry and writes back to the identical JSON (1577 characters); 'system' 'synthetic CoPc twin' as the spec gives it
+   ok   twin_pyramid: its stored spec (written before the option existed) loads with the CoPc geometry and writes back to the identical JSON (1581 characters); 'system' 'synthetic CoPc twin' as the spec gives it
+   ok   an Au adatom (no CoPc element): UFF eps 1.691 meV and rmin 3.293 A, unit body weight 1 (physical 1.8), current weight 3 filled in and stored in the spec, which round-trips with its geometry_path; class ('Au',), charges zero with the dipole off; system 'synthetic adatom twin'; the parts' frequency shifts sum to the column's within 3.6e-04 Hz (accept 5e-3); the dipole is refused: "the dipole needs a partial charge for atom class(es) ['Au'] (DipoleSpec.charges)" (0 s)
+
 RESULT: all checks passed
-       31.48 real        30.68 user         0.69 sys
-          1712586752  maximum resident set size
+       33.83 real        33.02 user         0.70 sys
+          1709195264  maximum resident set size
                    0  average shared memory size
                    0  average unshared data size
                    0  average unshared stack size
-              352481  page reclaims
-                  10  page faults
+              352599  page reclaims
+                  41  page faults
                    0  swaps
                    0  block input operations
                    0  block output operations
                    0  messages sent
                    0  messages received
                    0  signals received
-                 304  voluntary context switches
-                4423  involuntary context switches
-        288716016372  instructions retired
-         86988483817  cycles elapsed
-          1683638096  peak memory footprint
+                 357  voluntary context switches
+                3988  involuntary context switches
+        294711981999  instructions retired
+         89616276551  cycles elapsed
+          1680279400  peak memory footprint

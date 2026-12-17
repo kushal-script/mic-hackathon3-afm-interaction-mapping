@@ -255,7 +255,7 @@ There is no official score, so the benchmark (`ps35/benchmark.py`) defines one.
 
 ![Error against time](figures/gate2_error_vs_time.png)
 
-On the same grid and at equal error, best variant against best variant: the median gain over the equal-error matches on the 1 Å grid with seeds 1-3 (robustness sweep), the set quoted throughout this README and in the pipeline figure. Step and wait was given its best wait (50 ms), and it reads thermal noise only in this noise model, so the comparison leans towards it.
+On the same grid and at equal error, best variant against best variant: the median gain over the equal-error matches on the 1 Å grid with seeds 1-3 (robustness sweep), the set quoted throughout this README and in the pipeline figure. Step and wait was given its best wait (50 ms). In this noise model it reads white thermal noise only. Adding the detector noise that passes through the PLL would raise its 10 ms read noise with the published Q (31 to 47 mHz) and the noisy sensor (56 to 121 mHz) but lower it with the quiet sensor (56 to 29 mHz), so the comparison leans towards step and wait in those two cases and is not a lower bound for every sensor.
 
 | Case | Frequency shift | Energy |
 |---|---|---|
@@ -457,7 +457,7 @@ The reference (`data/derived/reference.npz`) is built on first use. Generated da
 
 - **Apex against tip body is not resolved by the data.** The spread between hypotheses (46 meV per pixel) is set by how apex and tip body are defined, and no twin yet reproduces the real regime: an on-axis r⁻⁶ source of about 50 eV Å⁶ shared between a CO and the metal behind it. Gate 3 as written is not met.
 - **Energy error bars are conservative.** They are about 2.5-3 times the actual error, because the field term counts white scatter in full. The extra corner columns keep a +0.6 meV bias from the column fit at 7.5-10 Å.
-- **The noise model is white across the surface.** The real file's noise is correlated across the surface and 1.2-1.3 times larger above 6 Å. Step and wait reads thermal noise only in this model, so every gain leans towards it.
+- **The noise model is white across the surface.** The real file's noise is correlated across the surface and 1.2-1.3 times larger above 6 Å. Step and wait reads white thermal noise only in this model. With the detector noise that passes through the PLL added, its 10 ms read noise rises with the published Q (31 to 47 mHz) and the noisy sensor (56 to 121 mHz) but falls with the quiet sensor (56 to 29 mHz) and the slow PLL (56 to 31 mHz). The gains therefore lean towards step and wait in some cases and against it in others. The benchmark has not been rerun with this readout.
 - **Drift was tested in one direction**, and tracking is what keeps the corner columns, measured last, where they were asked.
 - **The environment scores free agents with interpolated columns.** The lateral model needs a grid, and no scattered-column estimator exists yet. Step-column error bars are read noise only.
 - **Other systems are tested on generated volumes only.** Every volume in [section 4.7](#47-beyond-copc) comes from the same generator and dynamics as the CoPc twins, and the pentacene placement is in-model, so they test the code, not other physics. In the two-row layer the generator's molecule terms still average -14.4 meV over the bare strip at the closest plane, the tip body's attraction from both rows; the corner squares it replaces lie on the rows' ends and carry -46.1 meV.

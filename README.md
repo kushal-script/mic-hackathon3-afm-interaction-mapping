@@ -165,6 +165,10 @@ Rebuilt from the 163 s run's saved columns, the reconstruction is 2.105 meV rms 
 
 The stated error bars are about three times the actual error: conservative, not tight ([section 4.6](#46-error-bars)).
 
+![The energy in three dimensions](figures/pipeline/pipeline_6_energy_3d.png)
+
+Figure 6 shows the same comparison in three dimensions. Each shell marks the highest tip height at which the molecule-specific energy falls to -10, -20, -50 or -90 meV, in the reference PES from the full stored volume (a) and in the reconstruction from the 163 s run (b); heights are tip heights above the closest plane, drawn at twice the lateral scale. The reconstruction reaches every level, and its shells lie slightly lower than the reference's: by 0.02-0.04 Å on average over each shared footprint (rms 0.06-0.20 Å), and by about 0.2 Å within 3 Å of the Co at -10 meV. The footprints overlap by 90-97%, and the reconstruction's -90 meV footprint is 6% smaller. The deepest energy is -105.8 meV in the reference and -103.7 meV in the reconstruction. The molecule is drawn on the closest plane; its placement puts it 3.3 Å below that plane, a gap that is assumed, not measured.
+
 ### 3.8 Apex against bulk tip
 
 ![The apex under four hypotheses](figures/pipeline/pipeline_5_apex.png)
@@ -368,7 +372,7 @@ Code locations for each claim: simulator lookup `vendor/TipVoxel/TipVoxel_1_1.py
 | `results/decomposition/real_fast_163s.json` | the same from the 163 s run plus its survey |
 | `results/decomposition/twins.json` | the decomposition on the three synthetic twins against their truth |
 | `results/checks/*.log` | the output of each piece's check script, each ending in its pass line |
-| `figures/pipeline/*.png` | the end-to-end figures above (`ps35/make_readme_figures.py`) |
+| `figures/pipeline/*.png` | the seven end-to-end figures above, 0-6 (`ps35/make_readme_figures.py`) |
 | `figures/*.png` | the benchmark, robustness, apex-tail, decomposition and environment figures |
 | `data/copc_geometry/copc.xyz`, `data/copc_source/*.cif` | the molecule's coordinates and the two crystal structures they come from |
 
@@ -407,7 +411,7 @@ Download `CoPc_Current_FrequencyShift_clean.h5` from [Zenodo 25105350](https://d
 | Benchmark suites | `ps35/benchmark.py`, `--suite model`, `--suite robustness --seeds 1 2 3` | the standard suite took 170 minutes of computing |
 | Benchmark report and figures | `ps35/benchmark.py --report` | seconds, from the cache |
 | Decomposition | `ps35/decompose.py` | about 36 minutes with every draw |
-| Figures in this README | `ps35/make_readme_figures.py` | 50 s, 1.45 GB |
+| Figures in this README | `ps35/make_readme_figures.py` (figures 0-6; `--only N` for figure N) | 50 s, 1.48 GB |
 | Result tables | `ps35/export_results.py` | seconds |
 | Checks | `ps35/check_<piece>.py` | see the table in section 6 |
 | Environment check | `ps35/check_env.py` (`--quick` for a short version) | about 9 minutes (2-3 with `--quick`) |

@@ -2,11 +2,12 @@
 
 Usage:
     .venv/bin/python -I ps35/make_readme_figures.py            # every figure, one after another
-    .venv/bin/python -I ps35/make_readme_figures.py --only 4   # one figure (0-5)
+    .venv/bin/python -I ps35/make_readme_figures.py --only 4   # one figure (0-6)
 
 0 overview (block diagram), 1 the input data, 2 the microscope dynamics and the equation (2) fit,
 3 what the 163 s headline run measured, 4 the PES it reconstructs against the reference,
-5 the apex hypotheses and their per-pixel spread.
+5 the apex hypotheses and their per-pixel spread, 6 the reference and reconstructed energy in 3D as
+shells of constant energy over the placed molecule.
 Writes figures/pipeline/pipeline_<n>_<name>.png and nothing else; everything under data/ is read only.
 """
 import argparse
@@ -25,8 +26,9 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from matplotlib.colors import LinearSegmentedColormap, LogNorm  # noqa: E402
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle  # noqa: E402
+from matplotlib.colors import LightSource, LinearSegmentedColormap, LogNorm, to_rgba  # noqa: E402
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Patch, Rectangle  # noqa: E402
+from mpl_toolkits.mplot3d.art3d import Line3DCollection, Poly3DCollection  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent
@@ -608,7 +610,152 @@ def figure_5():
     return save(fig, "pipeline_5_apex.png")
 
 
-FIGURES = {0: figure_0, 1: figure_1, 2: figure_2, 3: figure_3, 4: figure_4, 5: figure_5}
+# --- 6: the energy in three dimensions -------------------------------------------------------------
+SHELLS = {-10.0: (2 / 6, 0.18), -20.0: (1.5 / 6, 0.26), -50.0: (1 / 6, 0.36), -90.0: (0.0, 0.6)}   # meV: (place on DIVERGING, opacity)
+VIEW = dict(elev=40, azim=-60)
+STRETCH = 2.0   # heights drawn at this multiple of the lateral scale
+
+
+def shell_heights(energy, z, level):
+    """Highest tip height at which energy [y, x, z] crosses `level` in each column, linear in z; nan where it stays above."""
+    below = energy < level
+    top = np.clip(energy.shape[2] - 1 - np.argmax(below[:, :, ::-1], axis=2), 0, energy.shape[2] - 2)
+    e0 = np.take_along_axis(energy, top[:, :, None], axis=2)[:, :, 0]
+    e1 = np.take_along_axis(energy, top[:, :, None] + 1, axis=2)[:, :, 0]
+    frac = np.clip((level - e0) / np.where(e1 != e0, e1 - e0, 1.0), 0.0, 1.0)
+    return np.where(below.any(axis=2), z[top] + frac * (z[top + 1] - z[top]), np.nan)
+
+
+def shell_quads(x, y, height, stride):
+    """A height field as quadrilaterals (n, 4, 3) every `stride` pixels, counter-clockwise seen from above. The shell meets
+    z = 0 at its rim, so the empty pixels next to it are set to 0; quads with a corner still empty are dropped."""
+    xx, yy = np.meshgrid(x[::stride], y[::stride])
+    h = height[::stride, ::stride].copy()
+    padded = np.pad(np.isfinite(h), 1)
+    near = np.zeros_like(padded[1:-1, 1:-1])
+    for dy in range(3):
+        for dx in range(3):
+            near |= padded[dy:dy + h.shape[0], dx:dx + h.shape[1]]
+    h[near & np.isnan(h)] = 0.0
+    lo, hi = slice(None, -1), slice(1, None)
+    quads = np.stack([np.stack([xx[c], yy[c], h[c]], axis=-1) for c in ((lo, lo), (lo, hi), (hi, hi), (hi, lo))], axis=2)
+    return quads[np.isfinite(quads[..., 2]).all(axis=2)]
+
+
+def draw_shells(ax, energy, x, y, z, placement, stride=2):
+    """Drawn bottom up with no depth sorting between artists: the molecule and each shell's rim on the closest plane, then
+    all shells in one collection (sorted face by face). Everything but the Co marker, drawn last, lies on or above what precedes it."""
+    ax.computed_zorder = False
+    elements, xy, bonds = molecule_atoms(placement)
+    ax.add_collection3d(Line3DCollection([[(*xy[i], 0.0), (*xy[j], 0.0)] for i, j in bonds], colors=INK2, linewidths=0.7, zorder=1))
+    size = {"N": 11, "C": 8, "H": 4}
+    for element in ("H", "C", "N"):
+        pick = elements == element
+        ax.scatter(xy[pick, 0], xy[pick, 1], 0.0, s=size[element], c="white", edgecolors=INK, linewidths=0.35, depthshade=False, zorder=1.5)
+    ax.plot([0, 20, 20, 0, 0], [0, 0, 20, 20, 0], 0.0, color=INK2, lw=0.6, ls=(0, (3, 3)), zorder=1.6)
+    quads, colours, heights = [], [], {}
+    for level, (place, alpha) in SHELLS.items():
+        heights[level] = shell_heights(energy, z, level)
+        q = shell_quads(x, y, heights[level], stride)
+        quads.append(q)
+        colours.append(np.tile(to_rgba(DIVERGING(place), alpha), (len(q), 1)))
+        ax.contour(x[::stride], y[::stride], energy[::stride, ::stride, 0], levels=[level], colors=[DIVERGING(place)], linewidths=0.6,
+                   linestyles="solid", offset=0.0, zdir="z", zorder=1.7)
+    ax.add_collection3d(Poly3DCollection(np.concatenate(quads), facecolors=np.concatenate(colours), linewidths=0, shade=True,
+                                         lightsource=LightSource(azdeg=315, altdeg=50), zorder=2))
+    pick = elements == "Co"
+    ax.scatter(xy[pick, 0], xy[pick, 1], 0.0, s=30, c=MAGENTA, edgecolors=INK, linewidths=0.5, depthshade=False, zorder=3)
+    ax.set_xlim(0, 20)
+    ax.set_ylim(0, 20)
+    ax.set_zlim(0.0, 3.8)
+    ax.set_box_aspect((20, 20, STRETCH * 3.8))
+    ax.set_xticks([0, 5, 10, 15, 20])
+    ax.set_yticks([0, 5, 10, 15, 20])
+    ax.set_zticks([0, 1, 2, 3])
+    ax.set_xlabel("x (Å)", labelpad=-3)
+    ax.set_ylabel("y (Å)", labelpad=-3)
+    ax.set_zlabel("tip height z (Å)", labelpad=-7)
+    ax.tick_params(pad=-1)
+    ax.view_init(**VIEW)
+    return heights
+
+
+def figure_6():
+    from locate_molecule import DEFAULT_GAP
+    record = json.loads(RUN.with_suffix(".json").read_text())
+    placement = json.loads((DECOMPOSITION / "real.json").read_text())["placement"]
+    ref = load_reference()
+    est = rebuild_headline(ref)
+    got, cached = est["energy"]["rms_closest_plane_mev"], record["energy"]["rms_closest_plane_mev"]
+    if not abs(got - cached) <= 1e-6:
+        raise SystemExit("the rebuilt estimate does not reproduce the cached record's energy rms; stopping")
+    volumes = dict(a=ref.energy.astype(float), b=ref.molecule_energy(est["df"], est["substrate"]))
+    missed = [(tag, level) for tag, volume in volumes.items() for level in SHELLS if not np.any(volume < level)]
+    if missed:
+        raise SystemExit(f"no shell at {missed}; the subtitle assumes both panels reach every level")
+    print(f"  deepest energy: a {volumes['a'].min():.2f}, b {volumes['b'].min():.2f} meV")
+    xx, yy = np.meshgrid(ref.x, ref.y)
+    near_co = np.hypot(xx - placement["x"], yy - placement["y"]) <= 3.0
+
+    fig = new_figure(7.5, 5.7, subtitle_lines=3, footnote_lines=7)
+    gs = fig.add_gridspec(1, 4, width_ratios=[1, 0.1, 1, 0.1])
+    titles = dict(a="a  reference\nfull stored volume (19 h)", b=f"b  reconstruction\nfrom {record['time_s']:.0f} s of columns")
+    heights, twice = {}, {}
+    for k, (tag, volume) in enumerate(volumes.items()):
+        ax = fig.add_subplot(gs[0, 2 * k], projection="3d")
+        heights[tag] = draw_shells(ax, volume, ref.x, ref.y, ref.z, placement)
+        ax.set_title(titles[tag], loc="left")
+        for level in SHELLS:
+            below = volume < level
+            twice[tag, level] = (int(np.sum(np.count_nonzero(np.diff(below, axis=2), axis=2) > 1)), int(np.sum(below.any(axis=2))))
+    handles = [Patch(facecolor=to_rgba(DIVERGING(place), alpha), edgecolor=DIVERGING(place), linewidth=0.6, label=f"{level:g} meV")
+               for level, (place, alpha) in SHELLS.items()]
+    fig.axes[0].legend(handles=handles, loc="upper left", bbox_to_anchor=(0.0, 0.92))
+    means, spreads, nears, overlaps = [], [], [], []
+    for level in SHELLS:
+        a, b = heights["a"][level], heights["b"][level]
+        both = np.isfinite(a) & np.isfinite(b)
+        means.append(float(np.mean(b[both] - a[both])))
+        spreads.append(rms(b[both] - a[both]))
+        nears.append(float(np.mean(b[both & near_co] - a[both & near_co])))
+        overlaps.append(both.sum() / (np.isfinite(a) | np.isfinite(b)).sum())
+        print(f"  {level:g} meV: columns a {twice['a', level][1]} ({twice['a', level][0]} cross more than once), b {twice['b', level][1]} "
+              f"({twice['b', level][0]}); highest a {np.nanmax(a):.2f}, b {np.nanmax(b):.2f} Å; b - a over {both.sum()} shared columns: "
+              f"mean {means[-1]:+.3f}, rms {spreads[-1]:.3f} Å, within 3 Å of the Co {nears[-1]:+.3f} Å; overlap {overlaps[-1]:.3f}")
+    if not (max(means + nears) < 0 or min(means + nears) > 0):
+        raise SystemExit("b - a changes sign between the summaries; the subtitle needs rewording")
+    deepest = min(SHELLS)
+    inside = {tag: np.isfinite(heights[tag][deepest]) for tag in heights}
+    centre = {tag: math.hypot(xx[m].mean() - placement["x"], yy[m].mean() - placement["y"]) for tag, m in inside.items()}
+    change = inside["b"].sum() / inside["a"].sum() - 1
+    crossed = [level for level in SHELLS if twice["a", level][0] or twice["b", level][0]]
+    clean = [f"{level:g}" for level in SHELLS if level not in crossed]
+    folds = [f"at {level:g} meV, {twice['a', level][0]:,} of {twice['a', level][1]:,} in a and {twice['b', level][0]:,} of {twice['b', level][1]:,} "
+             "in b" for level in crossed]
+    if clean:
+        folds.append(f"none at {', '.join(clean[:-1])} or {clean[-1]} meV" if len(clean) > 1 else f"none at {clean[0]} meV")
+    side, size = "lower" if means[0] < 0 else "higher", "smaller" if change < 0 else "larger"
+    subtitle = ("Each shell is the highest tip height, over each pixel, at which the molecule-specific energy falls to its level.\n"
+                f"b's shells lie {side}: by {min(map(abs, means)):.2f}-{max(map(abs, means)):.2f} Å on average over each shared footprint "
+                f"(rms {min(spreads):.2f}-{max(spreads):.2f} Å), and within 3 Å of the Co by\n{' / '.join(f'{abs(v):.2f}' for v in nears)} Å at "
+                f"{' / '.join(f'{level:g}' for level in SHELLS)} meV. Footprints overlap by {min(overlaps) * 100:.0f}-{max(overlaps):.0%}; "
+                f"b's {deepest:g} meV one is {abs(change):.0%} {size}.")
+    footnote = ("Energy: molecule-specific (zero at 10 Å, bare-gold corners subtracted). "
+                "a: the reference PES, the full stored volume converted by reference.py\n"
+                f"(data/derived/reference.npz); b: rebuilt from data/derived/benchmark/{RUN.name}.npz as in figure 4. "
+                "Overlap: shared columns over either's.\n"
+                f"Shells on a 0.2 Å grid, heights at {STRETCH:g}x the lateral scale. "
+                "z = 0 is the closest measured plane (dashed); each shell's rim is drawn on it,\n"
+                f"and each shell is closed down to it over one grid step. The {deepest:g} meV footprint is centred {centre['a']:.1f} Å (a) and "
+                f"{centre['b']:.1f} Å (b) from the Co.\nColumns crossing a level twice (the upper crossing is drawn): {'; '.join(folds)}.\n"
+                f"Molecule placed as in real.json (Co, magenta, at {placement['x']:.2f}, {placement['y']:.2f} Å, {placement['angle_deg']:.1f}°), "
+                f"drawn on z = 0; it is assumed, not measured, to lie {DEFAULT_GAP:g} Å below it\n(locate_molecule.DEFAULT_GAP). "
+                f"Deepest energy: a {volumes['a'].min():.1f}, b {volumes['b'].min():.1f} meV, so both panels reach all four levels.")
+    header(fig, "6  The potential energy surface in three dimensions, over the molecule", subtitle, footnote)
+    return save(fig, "pipeline_6_energy_3d.png")
+
+
+FIGURES = {0: figure_0, 1: figure_1, 2: figure_2, 3: figure_3, 4: figure_4, 5: figure_5, 6: figure_6}
 
 
 def main(argv=None):

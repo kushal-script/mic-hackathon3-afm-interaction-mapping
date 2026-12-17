@@ -13,6 +13,10 @@ This repository contains an imaging algorithm that drives the simulated atomic f
 
 The full research log, with every number and where it comes from, is [PS3.5_PLAN.md](PS3.5_PLAN.md).
 
+**Submission materials**
+- Explanation video (2 min 41 s): [explanation_video.mp4 on Google Drive](https://drive.google.com/file/d/1Gx-gbVN4mMMygzj3UgW2CI54osvXhyOc/view?usp=sharing)
+- Project summary: [summary.pdf on Google Drive](https://drive.google.com/file/d/1qlsOSv2L1gSPWJl022x2hOG89frNoaNg/view?usp=sharing)
+
 ![The pipeline](figures/pipeline/pipeline_0_overview.png)
 
 ## Contents

@@ -20,13 +20,18 @@ Usage: python -I ps35/check_twin.py [names...]      (default: twin_sphere twin_p
 6. Determinism: columns regenerated from the stored spec equal the stored ones exactly.
 7. Reference.build on a twin (never .get, so nothing is saved): its molecule-specific energy against
    the truth. Also run in a child process, before anything else is loaded.
+8. Other geometries: each twin's stored spec (written before geometry_path existed) loads with the CoPc
+   geometry and writes back to the identical JSON; an Au adatom (a temporary .xyz) gets its parameters
+   from twin.py's element tables, stored in its spec, and its parts' frequency shifts sum to the column's.
 
 Lines marked "note" report numbers to quote; they are not pass or fail.
 """
 import gc
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,8 +43,8 @@ from scipy.optimize import least_squares
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pes import conversion_matrices, frequency_shift_from_gradient  # noqa: E402
 from reference import REFERENCE_PATH, corner_mask, sample_heights  # noqa: E402
-from twin import (MEV_A2_TO_N_PER_M, MEV_A_TO_PN, MOLECULE_PARTS, PARTS, REAL_DATA_PATH, Model, Plan, TipBodySpec,  # noqa: E402
-                  TwinSpec, load_truth, place_molecule, twin_paths)
+from twin import (GEOMETRY_PATH, MEV_A2_TO_N_PER_M, MEV_A_TO_PN, MOLECULE_PARTS, PARTS, REAL_DATA_PATH, DipoleSpec, Model, Plan,  # noqa: E402
+                  TipBodySpec, TwinSpec, load_truth, place_molecule, twin_paths)
 
 ok = True
 NOISE_HZ = 0.04          # the real file's frequency-shift noise per sample
@@ -527,6 +532,44 @@ for name in NAMES:
 
 print("\n7. Reference.build on a twin (not saved; Reference.get is never called on a twin)")
 print(reference_lines)
+
+print("\n8. Other geometries (TwinSpec.geometry_path; nothing is written but a temporary .xyz)")
+for name in NAMES:
+    with h5py.File(paths[name][0], "r") as h:
+        stored, system = h.attrs["twin_spec"], h.attrs["system"]
+    spec = TwinSpec.from_json(stored)
+    report(spec.to_json() == stored and not {"geometry_path", "system"} & set(json.loads(stored)) and spec.geometry_file.resolve() == GEOMETRY_PATH.resolve()
+           and spec.system_text == system,
+           f"{name}: its stored spec (written before the option existed) loads with the CoPc geometry and writes back to the identical JSON "
+           f"({len(stored)} characters); 'system' {system!r} as the spec gives it")
+with tempfile.TemporaryDirectory() as tmp:
+    xyz = Path(tmp) / "adatom.xyz"
+    xyz.write_text("1\nsingle Au adatom\nAu 0.000000 0.000000 0.000000\n")
+    spec = TwinSpec(name="adatom", geometry_path=str(xyz), molecule_x=9.95, molecule_y=9.95,
+                    tip_body=TipBodySpec(kind="sphere", strength_mev_a3=1.4e4, gap0_a=6.0, radius_a=6.0))
+    t0 = time.time()
+    plan = Plan(spec)
+    filled = plan.spec
+    xs, ys = np.array([9.95, 11.0, 0.5]), np.array([9.95, 9.0, 0.5])
+    res = plan.columns(xs, ys)
+    summed = sum(res["parts"][p]["df"] for p in PARTS)
+    gap = float(np.max(np.abs(sample_heights(res["df"], plan.z, plan.lattice) - summed)))
+    again = TwinSpec.from_json(filled.to_json())
+    try:
+        Model(spec.replace(dipole=DipoleSpec(enabled=True)))
+        refused = "not refused"
+    except ValueError as err:
+        refused = str(err)
+    body = Model(spec.replace(tip_body=TipBodySpec(element_weights={"C": 1.0, "H": 0.45}))).spec.tip_body.element_weights["Au"]
+    report(filled.apex.params["Au"] == [1.691, 3.293] and filled.tip_body.element_weights["Au"] == 1.0 and filled.current.weights["Au"] == 3.0
+           and body == 1.8 and plan.model.molecule.classes == ("Au",) and np.all(plan.model.charges == 0.0) and again == filled
+           and json.loads(filled.to_json())["geometry_path"] == str(xyz) and filled.system_text == "synthetic adatom twin" and gap < 5e-3
+           and "['Au']" in refused,
+           f"an Au adatom (no CoPc element): UFF eps {filled.apex.params['Au'][0]:g} meV and rmin {filled.apex.params['Au'][1]:g} A, unit body weight "
+           f"{filled.tip_body.element_weights['Au']:g} "
+           f"(physical {body:g}), current weight {filled.current.weights['Au']:g} filled in and stored in the spec, which round-trips with its "
+           f"geometry_path; class {plan.model.molecule.classes}, charges zero with the dipole off; system {filled.system_text!r}; the parts' frequency "
+           f"shifts sum to the column's within {gap:.1e} Hz (accept 5e-3); the dipole is refused: {refused!r} ({time.time() - t0:.0f} s)")
 
 print("\nRESULT:", "all checks passed" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

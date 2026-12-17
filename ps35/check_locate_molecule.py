@@ -7,6 +7,11 @@
 (b) On the real file: the placement, its spread over template variants and over the planes used, and the plane-by-
     plane placement are reported (notes, no threshold), with cross-checks against the frequency-shift footprint
     (data/derived/reference.npz, read only) and against the existing centre estimate (the audit's maximum-current pixel).
+(c) Symmetry: a two-fold molecule (ideal pentacene, written to a temporary .xyz) on a 200 x 150 frame of 0.12 A pixels,
+    its current computed in memory by twin.Model at 8, 53, 98 and 143 deg. locate(geometry, symmetry=2) must recover
+    the centre within 0.05 A, the angle within 0.5 deg (modulo 180) and the atoms within 0.05 A rms; with the real
+    file's current noise, a background ramp and a mismatched template, within 0.2 A, 2 deg and 0.2 A rms. The default
+    symmetry 4 must be refused for this geometry, with a message naming n = 2 (without the check it wrapped 98 deg to 8).
 
 Notes (not checks): the default template (free weights) and a mismatched template in 'relative' residual space on the
 twins; the twins' current with the real file's noise and a background ramp added; the template-free estimate; the
@@ -15,7 +20,9 @@ frequency-shift footprint of the twins, which calibrates what the real footprint
 Usage: python -I ps35/check_locate_molecule.py   (measured: 136 s, 163 MB peak)
 """
 import json
+import math
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -24,6 +31,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import locate_molecule as lm  # noqa: E402
+import twin  # noqa: E402
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 TWINS = ("twin_sphere", "twin_pyramid")
@@ -151,5 +159,78 @@ note(f"reference.npz molecule_mask (energy at 0 A below -20 meV, {mask.mean():.0
 note(f"existing estimates: the audit's maximum-current pixel at z = 0 (plan section 3) (9.9, 10.0), {np.hypot(9.9 - r['x'], 10.0 - r['y']):.2f} A from this "
      f"placement; reference.py's 'deepest_site' {meta['deepest_site']} is the energy minimum, not a centre; no earlier angle estimate exists (the twins' 12 and "
      f"17 deg were chosen, not measured)")
+
+
+def pentacene_xyz(path):
+    """Ideal planar pentacene C22H14 (C-C 1.40 A, C-H 1.09 A), long axis along x, centred at the origin, as an .xyz."""
+    cc, ch = 1.40, 1.09
+    w = cc * math.sqrt(3) / 2
+    centres = [(-4 + 2 * k) * w for k in range(5)]
+    carbons, hydrogens = set(), []
+    for cx in centres:
+        for sy in (1, -1):
+            carbons.add((round(cx, 6), round(sy * cc, 6)))
+            hydrogens.append((cx, sy * (cc + ch)))
+            for sx in (1, -1):
+                carbons.add((round(cx + sx * w, 6), round(sy * cc / 2, 6)))
+    end = centres[-1] + w
+    for sx in (1, -1):
+        for sy in (1, -1):
+            hydrogens.append((sx * (end + ch * math.cos(math.radians(30))), sy * (cc / 2 + ch * math.sin(math.radians(30)))))
+    lines = [str(len(carbons) + len(hydrogens)), "pentacene C22H14, ideal planar acene geometry, long axis along x"]
+    lines += [f"C {x:.6f} {y:.6f} 0.000000" for x, y in sorted(carbons)] + [f"H {x:.6f} {y:.6f} 0.000000" for x, y in hydrogens]
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
+print("\n3. Symmetry: a two-fold molecule (pentacene) placed with locate(symmetry=2)")
+t0 = time.time()
+with tempfile.TemporaryDirectory() as tmp:
+    xyz_path = Path(tmp) / "pentacene.xyz"
+    pentacene_xyz(xyz_path)
+    xyz = lm.read_geometry(xyz_path)[1]
+    tx, ty, heights = 11.94, 8.94, np.array([0.0, 0.2, 0.4])
+    with h5py.File(lm.REAL_DATA_PATH, "r") as h:
+        noise = np.interp(heights, h["Noise/Current/zMeasured"][...], h["Noise/Current/sigmaMeasured"][...])
+
+    def atom_error(r, ta, period=180.0):
+        """rms distance (A) between the true atoms and those placed at r, the angle taken modulo the molecule's own period."""
+        a = ta + lm._dangle(r["angle_deg"], ta, period)
+        return float(np.sqrt(np.mean(np.sum((lm.place(xyz, r["x"], r["y"], a) - lm.place(xyz, tx, ty, ta)) ** 2, axis=1))))
+
+    for ta in (8.0, 53.0, 98.0, 143.0):
+        spec = twin.TwinSpec(name="pentacene", nx=200, dx=0.12, ny=150, dy=0.12, molecule_x=tx, molecule_y=ty, molecule_angle_deg=ta,
+                             geometry_path=str(xyz_path))
+        model = twin.Model(spec)
+        x, y, _ = spec.axes()
+        X, Y = np.meshgrid(x, y)
+        cur = model.current(X.ravel(), Y.ravel(), heights).reshape(len(y), len(x), len(heights))
+        maps = dict(x=x, y=y, z=heights, current=cur, noise=noise, path="memory")
+        t1 = time.time()
+        r = lm.locate(maps, geometry=xyz_path, symmetry=2)
+        d, a, e = max(abs(r["x"] - tx), abs(r["y"] - ty)), abs(lm._dangle(r["angle_deg"], ta, 180.0)), atom_error(r, ta)
+        report(d < 0.05 and a < 0.5 and e < 0.05,
+               f"pentacene at {ta:g} deg, free weights, symmetry 2: x {r['x']:.4f} ({r['x'] - tx:+.4f}), y {r['y']:.4f} ({r['y'] - ty:+.4f}) A, angle "
+               f"{r['angle_deg']:.3f} ({lm._dangle(r['angle_deg'], ta, 180.0):+.3f}) deg; atoms {e:.1e} A rms; {r['starts_at_best']}/{r['starts_total']} starts "
+               f"at the best (accept 0.05 A, 0.5 deg, 0.05 A) ({time.time() - t1:.0f} s)")
+        rng = np.random.default_rng(1)
+        ramp = 0.5e-3 + 2.0e-3 * (x[None, :] / x[-1]) * np.ones((len(y), 1))
+        noisy = dict(maps, current=cur + ramp[:, :, None] + rng.normal(0.0, 1.0, cur.shape) * noise[None, None, :])
+        t1 = time.time()
+        r = lm.locate(noisy, geometry=xyz_path, symmetry=2, **MISMATCHED["A (unit weights, kappa 0.8, gap 4.0)"])
+        d, a, e = max(abs(r["x"] - tx), abs(r["y"] - ty)), abs(lm._dangle(r["angle_deg"], ta, 180.0)), atom_error(r, ta)
+        report(d < 0.2 and a < 2.0 and e < 0.2,
+               f"pentacene at {ta:g} deg + the real file's current noise ({noise[0] * 1e3:.2f} pA) + a 0.5-2.5 pA ramp along x, mismatched template A, "
+               f"symmetry 2: x {r['x']:.4f} ({r['x'] - tx:+.4f}), y {r['y']:.4f} ({r['y'] - ty:+.4f}) A, angle {r['angle_deg']:.3f} "
+               f"({lm._dangle(r['angle_deg'], ta, 180.0):+.3f}) deg; atoms {e:.3f} A rms (accept 0.2 A, 2 deg, 0.2 A) ({time.time() - t1:.0f} s)")
+        if ta == 98.0:
+            try:
+                lm.locate(maps, geometry=xyz_path)
+                refused = ""
+            except ValueError as error:
+                refused = str(error)
+            report("symmetry=2" in refused and lm.symmetries(xyz_path) == [1, 2],
+                   f"pentacene with the default symmetry 4 (the CoPc setting) is refused before any fit, naming the symmetry the geometry "
+                   f"has: '{refused}'")
+note(f"symmetry checks took {time.time() - t0:.0f} s")
 
 print(f"\nRESULT: {'all checks passed' if all(results) else f'{results.count(False)} of {len(results)} checks FAILED'} ({time.time() - t_start:.0f} s)")

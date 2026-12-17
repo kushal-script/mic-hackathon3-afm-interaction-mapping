@@ -64,7 +64,21 @@ Measured (check_locate_molecule.py: 136 s, 163 MB peak; the CLI with --per-plane
     error.
   - The audit's maximum-current pixel, (9.9, 10.0), is 0.06 A from the placement.
 
+Other molecules (options; the defaults are CoPc's and give the placement above unchanged). locate(geometry=xyz,
+symmetry=n) fits one template image per element of that geometry and treats the molecule as n-fold: the template-free
+centre is the one about which the image repeats under rotations by 360 k / n, its angle is the phase of the n-th
+angular harmonic, the angle scan and the four angle starts cover one period of 360 / n (adding the start at +180 / n),
+and angles are reported modulo 360 / n. The symmetry is checked against the geometry before any fit (check_symmetry):
+every atom rotated by 360 / n about the origin must land on an atom of its element within 0.05 A, otherwise locate
+raises and names the n the geometry has. So a two-fold molecule such as pentacene needs symmetry=2; the default 4 is
+refused (without the check a placement at 98 deg was reported at 8 deg, its atoms 6.4 A rms off; check_locate_molecule.py,
+part 3). In placement_spread, the fixed-weight variants give an element they do not list (anything but Co, N, C, H)
+twin.py's CURRENT_WEIGHTS_TABLE value in the twin's weights and 1.0 in the others. The disc and annulus of the
+template-free estimate (SYMMETRY_RADIUS, HARMONIC_ANNULUS) stay sized for CoPc (8 A); pass radius and annulus to
+symmetry_placement for a much smaller or larger molecule.
+
 Usage: python -I ps35/locate_molecule.py [file.h5] [--heights 0 0.2 0.4] [--no-spread] [--per-plane] [--json out.json]
+                                         [--geometry other.xyz --symmetry n]   (n checked against the geometry)
        from locate_molecule import locate; p = locate(path_or_maps)  # dict: x, y, angle_deg, ...
 """
 import argparse
@@ -86,8 +100,9 @@ DEFAULT_HEIGHTS = (0.0, 0.2, 0.4)       # A: the lowest measured planes (0.1 A a
 DEFAULT_KAPPA = 1.1                     # 1/A: I ~ exp(-2 kappa r) per atom
 DEFAULT_GAP = 3.3                       # A: apex-to-molecule-plane distance at z = 0 (sets each atom's lateral width)
 RELATIVE_FLOOR = 0.01                   # "relative" fits divide by max(I, this x the plane's maximum)
-SYMMETRY_RADIUS = 8.0                   # A: disc over which the template-free C4 centre is judged
-HARMONIC_ANNULUS = (4.0, 8.0)           # A: annulus of the template-free 4th-harmonic angle (benzo lobes and outer H)
+SYMMETRY_RADIUS = 8.0                   # A: disc over which the template-free Cn centre is judged (C4 for CoPc)
+HARMONIC_ANNULUS = (4.0, 8.0)           # A: annulus of the template-free n-th-harmonic angle (CoPc: benzo lobes and outer H)
+SYMMETRY_TOLERANCE = 0.05               # A: how far a rotated atom may land from an atom of its element (check_symmetry)
 
 
 # --- reading ------------------------------------------------------------------------------------
@@ -136,28 +151,65 @@ def read_geometry(path=GEOMETRY_PATH):
 
 
 def place(xyz, x0, y0, angle_deg):
-    """Atoms rotated counter-clockwise by angle_deg about the Co (the origin of copc.xyz) and moved to (x0, y0):
-    the convention of twin.place_molecule. In copc.xyz the four arms (pyrrole N, benzo rings) lie along +-x and +-y,
-    so angle_deg is the direction of an arm, defined modulo 90."""
+    """Atoms rotated counter-clockwise by angle_deg about the Co (the origin of copc.xyz; of any geometry) and moved to
+    (x0, y0): the convention of twin.place_molecule. In copc.xyz the four arms (pyrrole N, benzo rings) lie along +-x and
+    +-y, so angle_deg is the direction of an arm, defined modulo 90 for CoPc (modulo 360 / n for an n-fold molecule)."""
     a = math.radians(angle_deg)
     c, s = math.cos(a), math.sin(a)
     return np.column_stack([x0 + c * xyz[:, 0] - s * xyz[:, 1], y0 + s * xyz[:, 0] + c * xyz[:, 1]])
 
 
+def _rotation_misfit(elements, xyz, n):
+    """How far (A) the atom that lands farthest from any atom of its own element is after a rotation of 360 / n about the origin."""
+    turned = place(xyz, 0.0, 0.0, 360.0 / n)
+    return max(float(np.min(np.hypot(*(xyz[elements == e, :2] - p).T))) for e, p in zip(elements, turned))
+
+
+def symmetries(geometry=GEOMETRY_PATH, tolerance=SYMMETRY_TOLERANCE, n_max=12):
+    """The n (1 to n_max) for which the geometry is unchanged by a rotation of 360 / n about its origin: every atom then lands
+    within `tolerance` of an atom of its own element."""
+    elements, xyz = read_geometry(geometry)
+    elements = np.asarray(elements)
+    return [n for n in range(1, n_max + 1) if _rotation_misfit(elements, xyz, n) <= tolerance]
+
+
+def check_symmetry(geometry=GEOMETRY_PATH, symmetry=4, tolerance=SYMMETRY_TOLERANCE):
+    """Raise ValueError unless the geometry is unchanged by a rotation of 360 / symmetry (see symmetries). Pure geometry:
+    no random draw, nothing read but the .xyz."""
+    _period(symmetry)
+    n = int(symmetry)
+    elements, xyz = read_geometry(geometry)
+    worst = _rotation_misfit(np.asarray(elements), xyz, n)
+    if worst > tolerance:
+        found = symmetries(geometry, tolerance)
+        raise ValueError(f"the geometry {Path(geometry).name} is not {n}-fold: rotated by {360.0 / n:g} deg an atom lands {worst:.2f} A from "
+                         f"any atom of its element (tolerance {tolerance:g} A). It is unchanged by rotations of 360 / n for n = "
+                         f"{', '.join(map(str, found))}: pass symmetry={max(found)}")
+
+
+def template_elements(elements):
+    """The template's element order: those of ELEMENTS present (in that order, so CoPc's is Co, N, C, H), then any other
+    element in order of first appearance."""
+    present = list(dict.fromkeys(elements))
+    return tuple(e for e in ELEMENTS if e in present) + tuple(e for e in present if e not in ELEMENTS)
+
+
 class Template:
     """Per-element current images of the planar molecule: T_e = sum over atoms a of element e of
-    exp(-2 kappa (sqrt(rho_a^2 + d^2) - d)), with d = z + gap the apex height above the molecule plane."""
+    exp(-2 kappa (sqrt(rho_a^2 + d^2) - d)), with d = z + gap the apex height above the molecule plane.
+    One image per element of the geometry (`order`)."""
 
     def __init__(self, geometry=GEOMETRY_PATH):
         elements, xyz = read_geometry(geometry)
         self.elements, self.xyz = elements, xyz
-        self.onehot = np.array([[1.0 if e == el else 0.0 for e in elements] for el in ELEMENTS])
+        self.order = template_elements(elements)
+        self.onehot = np.array([[1.0 if e == el else 0.0 for e in elements] for el in self.order])
 
     def images(self, p, X, Y, d, kappa):
-        """(len(d), 4, len(X)) per-element images at placement p = (x0, y0, angle_deg)."""
+        """(len(d), len(order), len(X)) per-element images at placement p = (x0, y0, angle_deg)."""
         at = place(self.xyz, *p)
         rho2 = (X[None, :] - at[:, 0:1]) ** 2 + (Y[None, :] - at[:, 1:2]) ** 2
-        out = np.empty((len(d), len(ELEMENTS), len(X)))
+        out = np.empty((len(d), len(self.order), len(X)))
         for k, dk in enumerate(d):
             out[k] = self.onehot @ np.exp(-2.0 * kappa * (np.sqrt(rho2 + dk * dk) - dk))
         return out
@@ -179,8 +231,10 @@ class _Fit:
             raise ValueError(f"space must be 'linear' or 'relative', not {space!r}")
         self.d = np.asarray(maps["z"], float) + gap
         self.template, self.kappa, self.fit_kappa = template, kappa, fit_kappa
-        self.weights = None if weights in (None, "free") else np.array([float(weights[e]) for e in ELEMENTS])
-        self.n_linear = len(self.d) * (2 if self.weights is not None else len(ELEMENTS) + 1)
+        if weights not in (None, "free") and any(e not in weights for e in template.order):
+            raise ValueError(f"fixed weights need every element of the geometry {template.order}, not only {sorted(weights)}")
+        self.weights = None if weights in (None, "free") else np.array([float(weights[e]) for e in template.order])
+        self.n_linear = len(self.d) * (2 if self.weights is not None else len(template.order) + 1)
         self.coef = None
 
     def residual(self, q, keep=False):
@@ -202,13 +256,33 @@ class _Fit:
         return np.concatenate(out)
 
 
-def _wrap90(a):
-    return float(np.mod(a, 90.0))
+def _wrap(a, period=90.0):
+    return float(np.mod(a, period))
 
 
-def _dangle(a, b):
-    """Signed difference a - b modulo 90, in [-45, 45)."""
-    return float((a - b + 45.0) % 90.0 - 45.0)
+def _dangle(a, b, period=90.0):
+    """Signed difference a - b modulo `period` (90 for CoPc; 360 / symmetry), in [-period / 2, period / 2)."""
+    return float((a - b + 0.5 * period) % period - 0.5 * period)
+
+
+def _period(symmetry):
+    if int(symmetry) != symmetry or symmetry < 1:
+        raise ValueError(f"symmetry must be a positive integer (the n of an n-fold rotation axis), not {symmetry!r}")
+    return 360.0 / int(symmetry)
+
+
+def _rotations(gx, gy, n):
+    """(gx, gy) rotated by 360 k / n, k = 1 .. n - 1; quarter turns exactly (so n = 4 is 90, 180, 270 deg as swaps)."""
+    exact = {90: (-gy, gx), 180: (-gx, -gy), 270: (gy, -gx)}
+    out = []
+    for k in range(1, n):
+        deg = 360.0 * k / n
+        if deg in exact:
+            out.append(exact[int(deg)])
+        else:
+            c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+            out.append((c * gx - s * gy, s * gx + c * gy))
+    return out
 
 
 def _fit_from(fit, start, max_nfev=200):
@@ -220,18 +294,22 @@ def _fit_from(fit, start, max_nfev=200):
     return res
 
 
-# --- template-free estimate: C4 centre and 4th-harmonic angle ------------------------------------
+# --- template-free estimate: Cn centre and n-th-harmonic angle (n = 4 for CoPc) ---------------------
 def _interp(image, x, y, px, py):
     """Cubic interpolation of image [y, x] at points (px, py) given in A."""
     return map_coordinates(image, [(py - y[0]) / (y[1] - y[0]), (px - x[0]) / (x[1] - x[0])], order=3, mode="nearest")
 
 
-def symmetry_placement(image, x, y, start=None, radius=SYMMETRY_RADIUS, annulus=HARMONIC_ANNULUS, spacing=0.2):
-    """Template-free placement of a D4h pattern in one image [y, x]: the centre about which the image best
-    repeats itself under 90, 180 and 270 degree rotations (disc of `radius`), and the mirror axis from the phase of
-    the image's 4th angular harmonic in `annulus` about that centre: angle = arg(a4) / 4 modulo 90, which is the
-    direction of the brighter of the two mirror families (the arms, if the arms are brighter in the annulus;
-    otherwise the diagonals, 45 deg away). Returns dict(x, y, angle_deg, c4_misfit (relative), harmonic (|a4| relative))."""
+def symmetry_placement(image, x, y, start=None, radius=SYMMETRY_RADIUS, annulus=HARMONIC_ANNULUS, spacing=0.2, symmetry=4):
+    """Template-free placement of an n-fold pattern (n = `symmetry`; 4 for D4h CoPc) in one image [y, x]: the centre
+    about which the image best repeats itself under rotations by 360 k / n, k = 1 .. n - 1 (90, 180 and 270 deg for
+    n = 4; disc of `radius`), and the mirror axis from the phase of the image's n-th angular harmonic in `annulus`
+    about that centre: angle = arg(a_n) / n modulo 360 / n, which is the direction of the brighter of the two mirror
+    families (for CoPc the arms, if the arms are brighter in the annulus; otherwise the diagonals, 45 deg away). With
+    n = 1 the centre is the start (default: the intensity centroid). Returns dict(x, y, angle_deg, c4_misfit (the
+    relative misfit under the n-fold rotations; the name is kept from n = 4), harmonic (|a_n| relative))."""
+    period = _period(symmetry)
+    n = int(symmetry)
     image = np.asarray(image, float)
     if start is None:
         w = np.clip(image - np.median(image), 0.0, None)
@@ -242,70 +320,82 @@ def symmetry_placement(image, x, y, start=None, radius=SYMMETRY_RADIUS, annulus=
     disc = gx ** 2 + gy ** 2 <= radius ** 2
     gx, gy = gx[disc], gy[disc]
     scale = float(np.var(image)) or 1.0
+    turns = _rotations(gx, gy, n)
 
     def cost(c):
         ref = _interp(image, x, y, c[0] + gx, c[1] + gy)
         total = 0.0
-        for rx, ry in ((-gy, gx), (-gx, -gy), (gy, -gx)):
+        for rx, ry in turns:
             total += np.mean((ref - _interp(image, x, y, c[0] + rx, c[1] + ry)) ** 2)
-        return total / (3.0 * scale)
+        return total / ((n - 1) * scale)
 
-    res = minimize(cost, np.asarray(start, float), method="Nelder-Mead", options=dict(xatol=1e-5, fatol=1e-14, maxiter=2000))
-    cx, cy = res.x
+    if n > 1:
+        res = minimize(cost, np.asarray(start, float), method="Nelder-Mead", options=dict(xatol=1e-5, fatol=1e-14, maxiter=2000))
+        (cx, cy), misfit = res.x, float(res.fun)
+    else:
+        (cx, cy), misfit = np.asarray(start, float), 0.0
     r = np.arange(annulus[0], annulus[1] + 1e-9, 0.05)
     phi = np.radians(np.arange(0.0, 360.0, 0.5))
     R, P = np.meshgrid(r, phi)
     vals = _interp(image, x, y, cx + R * np.cos(P), cy + R * np.sin(P))
     vals = vals - vals.mean()
-    a4 = np.sum(R * vals * np.exp(-4j * P))     # vals ~ cos(4 (phi - phi0)) gives arg(a4) = -4 phi0
-    return dict(x=float(cx), y=float(cy), angle_deg=_wrap90(-math.degrees(np.angle(a4)) / 4.0), c4_misfit=float(res.fun),
-                harmonic=float(abs(a4) / max(np.sum(R * np.abs(vals)), 1e-300)))
+    an = np.sum(R * vals * np.exp(-1j * n * P))     # vals ~ cos(n (phi - phi0)) gives arg(a_n) = -n phi0
+    return dict(x=float(cx), y=float(cy), angle_deg=_wrap(-math.degrees(np.angle(an)) / n, period), c4_misfit=misfit,
+                harmonic=float(abs(an) / max(np.sum(R * np.abs(vals)), 1e-300)))
 
 
-
-
-def arm_positions(image, x, y, centre, angle_deg, annulus=(4.0, 8.0), half_width_deg=40.0):
+def arm_positions(image, x, y, centre, angle_deg, annulus=(4.0, 8.0), half_width_deg=None, symmetry=4):
     """Each arm's own direction and radius in one image [y, x]: the intensity-weighted angular and radial centroid
-    within +-half_width_deg of the arm's nominal direction (angle_deg + 90 k) in `annulus`, after removing the
-    annulus' 20th percentile. A D4h pattern gives four equal deviations; their scatter measures how far the image
-    is from D4h. Returns [(deviation from angle_deg + 90 k in deg, radius in A)] for k = 0..3."""
+    within +-half_width_deg (default 40, or 0.45 of the period if that is smaller) of the arm's nominal direction
+    (angle_deg + 360 k / n, n = `symmetry`; + 90 k for CoPc) in `annulus`, after removing the annulus' 20th percentile.
+    A D4h pattern gives four equal deviations; their scatter measures how far the image is from D4h. Returns
+    [(deviation from angle_deg + 360 k / n in deg, radius in A)] for k = 0 .. n - 1."""
+    period = _period(symmetry)
+    half_width_deg = min(40.0, 0.45 * period) if half_width_deg is None else half_width_deg
     out = []
     r = np.arange(annulus[0], annulus[1], 0.05)
-    for k in range(4):
-        th = np.radians(angle_deg + 90.0 * k + np.arange(-half_width_deg, half_width_deg + 1e-9, 0.5))
+    for k in range(int(symmetry)):
+        th = np.radians(angle_deg + period * k + np.arange(-half_width_deg, half_width_deg + 1e-9, 0.5))
         R, T = np.meshgrid(r, th)
         v = _interp(np.asarray(image, float), x, y, centre[0] + R * np.cos(T), centre[1] + R * np.sin(T))
         v = np.clip(v - np.percentile(v, 20), 0.0, None) * R
-        out.append((float(math.degrees((v * T).sum() / v.sum()) - angle_deg - 90.0 * k), float((v * R).sum() / v.sum())))
+        out.append((float(math.degrees((v * T).sum() / v.sum()) - angle_deg - period * k), float((v * R).sum() / v.sum())))
     return out
 
 
 # --- the public entry points ---------------------------------------------------------------------------
 def locate(source=REAL_DATA_PATH, heights=DEFAULT_HEIGHTS, kappa=DEFAULT_KAPPA, gap=DEFAULT_GAP, weights="free",
-           space="linear", fit_kappa=False, step=2, starts=None, geometry=GEOMETRY_PATH, angle_scan_deg=3.0, spread=False):
-    """Centre (x, y in A) and rotation (deg, modulo 90; the direction of an arm) of the molecule from the current.
+           space="linear", fit_kappa=False, step=2, starts=None, geometry=GEOMETRY_PATH, angle_scan_deg=3.0, spread=False,
+           symmetry=4):
+    """Centre (x, y in A) and rotation (deg, modulo 360 / symmetry: 90 for CoPc, the direction of an arm) of the
+    molecule from the current.
 
     source   path of a TipVoxel-format .h5 (only /Current is read, at `heights`, plane by plane), or a dict as
              read_current returns (then the planes at `heights` are taken from it).
     template kappa (1/A), gap (A), weights: 'free' (per-plane non-negative element weights and background, solved
-             exactly at every step) or a dict {Co, N, C, H} of fixed weights (then one amplitude and one background
-             per plane). fit_kappa: kappa is fitted too, starting from `kappa`.
+             exactly at every step) or a dict of fixed weights for every element of the geometry ({Co, N, C, H} for
+             CoPc; then one amplitude and one background per plane). fit_kappa: kappa is fitted too, starting from `kappa`.
+    geometry the molecule's .xyz (default copc.xyz; the rotation centre at the origin); one template image per element.
+    symmetry n of the molecule's n-fold rotation axis (4 for CoPc, 2 for pentacene): the template-free estimate uses
+             n-fold rotations and the n-th angular harmonic, and angles are reported modulo 360 / n.
     space    'linear' (each plane's residual scaled by the plane's maximum) or 'relative' (residual divided by the
              current itself, floored at 1% of the plane's maximum; close to a fit of log I).
     step     use every step-th pixel in x and y (2: 10,000 of the 40,000 pixels).
     starts   list of (x, y, angle) starts. Default: the template-free estimate's centre with the best angle of a
-             scan every `angle_scan_deg`, the same centre with that angle + 22.5, 45 and 67.5 deg, and four
-             starts 0.7 A away along +-x and +-y.
+             scan every `angle_scan_deg` over one period, the same centre with that angle + 1/4, 1/2 (180 / n) and 3/4
+             of the period (22.5, 45 and 67.5 deg for CoPc), and four starts 0.7 A away along +-x and +-y.
     spread   also run placement_spread (the default variants; about a minute) and add its summary.
 
-    Returns a dict: x, y, angle_deg (in [0, 90)), kappa; residual_rms (rms of the scaled residual; 'linear': a
+    Returns a dict: x, y, angle_deg (in [0, 360 / n)), kappa; residual_rms (rms of the scaled residual; 'linear': a
     fraction of each plane's maximum); formal 1-sigma errors from the Jacobian with the residual taken as white
     noise (a lower bound: the residual is mostly model error); the template-free estimate ('symmetry'); the arms'
     own directions and radii at the first plane ('arms'); every start's result and how many reached the best cost
     (within 1e-4 of it); with spread=True, 'spread' (see placement_spread) and x_unc, y_unc, angle_unc: half the
     range over the template variants, and over the plane sets, separately."""
+    period = _period(symmetry)
+    check_symmetry(geometry, symmetry)
     if spread:
-        out = placement_spread(source, geometry=geometry)
+        out = placement_spread(source, geometry=geometry, symmetry=symmetry)
         base = out.pop("base")
         base["spread"] = out
         for key in ("x", "y", "angle_deg"):
@@ -316,19 +406,20 @@ def locate(source=REAL_DATA_PATH, heights=DEFAULT_HEIGHTS, kappa=DEFAULT_KAPPA, 
     maps = _as_maps(source, heights)
     template = Template(geometry)
     fit = _Fit(maps, template, step, kappa, gap, weights, space, fit_kappa)
-    sym = symmetry_placement(maps["current"][:, :, 0], maps["x"], maps["y"])
+    sym = symmetry_placement(maps["current"][:, :, 0], maps["x"], maps["y"], symmetry=symmetry)
     if starts is None:
-        scan = np.arange(0.0, 90.0, angle_scan_deg)
+        scan = np.arange(0.0, period, angle_scan_deg)
         q = [sym["x"], sym["y"]]
         cost = [float(np.sum(fit.residual(q + [a] + ([kappa] if fit_kappa else [])) ** 2)) for a in scan]
         a0 = float(scan[int(np.argmin(cost))])
-        starts = [(sym["x"], sym["y"], a0)] + [(sym["x"], sym["y"], _wrap90(a0 + o)) for o in (22.5, 45.0, 67.5)]
+        offsets = (0.25 * period, 0.5 * period, 0.75 * period)      # 22.5, 45 and 67.5 deg for CoPc
+        starts = [(sym["x"], sym["y"], a0)] + [(sym["x"], sym["y"], _wrap(a0 + o, period)) for o in offsets]
         starts += [(sym["x"] + dx, sym["y"] + dy, a0) for dx, dy in ((0.7, 0.0), (-0.7, 0.0), (0.0, 0.7), (0.0, -0.7))]
     runs, results = [], []
     for s in starts:
         res = _fit_from(fit, s)
         results.append(res)
-        runs.append(dict(start=tuple(float(v) for v in s), x=float(res.x[0]), y=float(res.x[1]), angle_deg=_wrap90(res.x[2]),
+        runs.append(dict(start=tuple(float(v) for v in s), x=float(res.x[0]), y=float(res.x[1]), angle_deg=_wrap(res.x[2], period),
                          kappa=float(res.x[3]) if fit_kappa else float(kappa), cost=float(2.0 * res.cost), nfev=int(res.nfev)))
     ib = int(np.argmin([r["cost"] for r in runs]))
     best, res = runs[ib], results[ib]
@@ -346,10 +437,10 @@ def locate(source=REAL_DATA_PATH, heights=DEFAULT_HEIGHTS, kappa=DEFAULT_KAPPA, 
                 residual_rms=float(np.sqrt(np.mean(res.fun ** 2))), cost=best["cost"],
                 x_err_formal=float(formal[0]), y_err_formal=float(formal[1]), angle_err_formal=float(formal[2]),
                 coefficients=fit.coef.tolist(), symmetry=sym,
-                arms=arm_positions(maps["current"][:, :, 0], maps["x"], maps["y"], (best["x"], best["y"]), best["angle_deg"]),
+                arms=arm_positions(maps["current"][:, :, 0], maps["x"], maps["y"], (best["x"], best["y"]), best["angle_deg"], symmetry=symmetry),
                 starts=runs, starts_at_best=len(same), starts_total=len(runs),
                 start_spread=dict(x=float(np.ptp([r["x"] for r in same])), y=float(np.ptp([r["y"] for r in same])),
-                                  angle_deg=float(max(abs(_dangle(r["angle_deg"], best["angle_deg"])) for r in same))))
+                                  angle_deg=float(max(abs(_dangle(r["angle_deg"], best["angle_deg"], period)) for r in same))))
 
 
 TWIN_WEIGHTS = {"Co": 3.0, "N": 1.5, "C": 1.0, "H": 0.5}    # twin.py's CurrentSpec default
@@ -379,23 +470,44 @@ DEFAULT_VARIANTS = (
 )
 
 
-def placement_spread(source=REAL_DATA_PATH, variants=DEFAULT_VARIANTS, base=None, geometry=GEOMETRY_PATH):
-    """locate() with its defaults (or `base` keyword changes) and with each variant (one change at a time).
+def _complete_weights(change, order):
+    """A variant's fixed weights with every element of the geometry: an element missing from TWIN_WEIGHTS takes twin.py's
+    CURRENT_WEIGHTS_TABLE value (1.0 if it has none), from the unit and carbon-heavy weights 1.0. The variant itself if it has
+    no fixed weights or lists every element (CoPc)."""
+    weights = change.get("weights")
+    if not isinstance(weights, dict) or all(e in weights for e in order):
+        return change
+    table = {}
+    if weights is TWIN_WEIGHTS:
+        try:
+            from twin import CURRENT_WEIGHTS_TABLE as table
+        except ImportError:
+            table = {}
+    return dict(change, weights={**weights, **{e: float(table.get(e, 1.0)) for e in order if e not in weights}})
+
+
+def placement_spread(source=REAL_DATA_PATH, variants=DEFAULT_VARIANTS, base=None, geometry=GEOMETRY_PATH, symmetry=4):
+    """locate() with its defaults (or `base` keyword changes) and with each variant (one change at a time), for a
+    molecule of the given geometry and n-fold `symmetry` (angle differences modulo 360 / n).
 
     Returns dict(base=<locate result>, table=[dict(name, group, x, y, angle_deg, dx, dy, dangle, kappa, residual_rms)],
     groups={group: dict(x, y, angle_deg)} the full range (max - min) over the group's variants and the base,
-    groups_all with the same for 'template', 'planes' and 'all')."""
+    groups_all with the same for 'template', 'planes' and 'all').
+    A fixed-weight variant is completed for elements it does not list (other geometries; _complete_weights)."""
+    check_symmetry(geometry, symmetry)
     base = dict(base or {})
+    order = Template(geometry).order
+    variants = [(name, group, _complete_weights(change, order)) for name, group, change in variants]
     heights = set(np.round(np.atleast_1d(base.get("heights", DEFAULT_HEIGHTS)), 3))
     for _, _, change in variants:
         heights |= set(np.round(np.atleast_1d(change.get("heights", base.get("heights", DEFAULT_HEIGHTS))), 3))
     maps = _as_maps(source, sorted(heights))
-    ref = locate(maps, geometry=geometry, **base)
+    ref = locate(maps, geometry=geometry, symmetry=symmetry, **base)
     table = []
     for name, group, change in variants:
-        r = locate(maps, geometry=geometry, **{**base, **change})
+        r = locate(maps, geometry=geometry, symmetry=symmetry, **{**base, **change})
         table.append(dict(name=name, group=group, x=r["x"], y=r["y"], angle_deg=r["angle_deg"], dx=r["x"] - ref["x"],
-                          dy=r["y"] - ref["y"], dangle=_dangle(r["angle_deg"], ref["angle_deg"]), kappa=r["kappa"],
+                          dy=r["y"] - ref["y"], dangle=_dangle(r["angle_deg"], ref["angle_deg"], _period(symmetry)), kappa=r["kappa"],
                           residual_rms=r["residual_rms"], starts=f"{r['starts_at_best']}/{r['starts_total']}"))
 
     def ranges(rows):
@@ -428,8 +540,9 @@ def per_plane(source=REAL_DATA_PATH, heights=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2,
 
 
 # --- command line ----------------------------------------------------------------------------------
-def _print_result(r):
-    print(f"placement: x {r['x']:.3f} A, y {r['y']:.3f} A, angle {r['angle_deg']:.2f} deg (modulo 90; direction of an arm, "
+def _print_result(r, symmetry=4):
+    n, period = int(symmetry), _period(symmetry)
+    print(f"placement: x {r['x']:.3f} A, y {r['y']:.3f} A, angle {r['angle_deg']:.2f} deg (modulo {period:g}; direction of an arm, "
           f"counter-clockwise from +x)")
     print(f"  template: kappa {r['kappa']:.3f} /A{' (fitted)' if r['fit_kappa'] else ''}, gap {r['gap']:g} A, weights {r['weights']}, "
           f"{r['space']} residual, planes {r['heights']}, pixel step {r['step']}; residual {r['residual_rms']:.4f} rms")
@@ -442,9 +555,10 @@ def _print_result(r):
         print(f"    other minimum from start {np.round(s['start'], 2).tolist()}: x {s['x']:.3f}, y {s['y']:.3f}, angle {s['angle_deg']:.2f}, "
               f"cost {s['cost'] / r['cost']:.3f} x the best")
     s = r["symmetry"]
-    print(f"  template-free (C4 centre, 4th-harmonic angle) at the first plane: x {s['x']:.3f}, y {s['y']:.3f}, angle {s['angle_deg']:.2f}; "
-          f"C4 misfit {s['c4_misfit']:.3f} of the image variance")
-    print("  arms at the first plane (deviation from angle + 90 k, radius): "
+    nth = f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n, 'th')}"
+    print(f"  template-free (C{n} centre, {nth}-harmonic angle) at the first plane: x {s['x']:.3f}, y {s['y']:.3f}, angle {s['angle_deg']:.2f}; "
+          f"C{n} misfit {s['c4_misfit']:.3f} of the image variance")
+    print(f"  arms at the first plane (deviation from angle + {period:g} k, radius): "
           + ", ".join(f"{d:+.2f} deg / {rad:.2f} A" for d, rad in r["arms"]))
 
 
@@ -458,7 +572,7 @@ def _print_spread(sp):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Locate and orient the CoPc molecule from the /Current channel of a TipVoxel-format file.")
+    p = argparse.ArgumentParser(description="Locate and orient the CoPc molecule (or another, with --geometry and --symmetry) from the /Current channel of a TipVoxel-format file.")
     p.add_argument("path", nargs="?", default=str(REAL_DATA_PATH))
     p.add_argument("--heights", type=float, nargs="+", default=list(DEFAULT_HEIGHTS))
     p.add_argument("--kappa", type=float, default=DEFAULT_KAPPA)
@@ -466,16 +580,18 @@ def main(argv=None):
     p.add_argument("--no-spread", action="store_true", help="skip the variants (about a minute)")
     p.add_argument("--per-plane", action="store_true", help="also fit each plane from 0 to 2 A alone")
     p.add_argument("--json", help="write the result as JSON to this path")
+    p.add_argument("--geometry", default=str(GEOMETRY_PATH), help="the molecule's .xyz (default: CoPc)")
+    p.add_argument("--symmetry", type=int, default=4, help="n of the molecule's n-fold rotation axis (4 for CoPc)")
     a = p.parse_args(argv)
     print(f"file: {a.path} (/Current only)")
     base = dict(heights=tuple(a.heights), kappa=a.kappa, gap=a.gap)
     if a.no_spread:
-        r = locate(a.path, **base)
-        _print_result(r)
+        r = locate(a.path, geometry=a.geometry, symmetry=a.symmetry, **base)
+        _print_result(r, a.symmetry)
     else:
-        sp = placement_spread(a.path, base=base)
+        sp = placement_spread(a.path, base=base, geometry=a.geometry, symmetry=a.symmetry)
         r = sp["base"]
-        _print_result(r)
+        _print_result(r, a.symmetry)
         _print_spread(sp)
         t, pl = sp["groups_all"]["template"], sp["groups_all"]["planes"]
         print(f"RESULT: x {r['x']:.2f} +- {t['x'] / 2:.2f} (template) +- {pl['x'] / 2:.2f} (planes) A, "
@@ -484,9 +600,9 @@ def main(argv=None):
         r = dict(r, spread=sp)
     if a.per_plane:
         print("per plane (template fit | template-free):")
-        for row in per_plane(a.path, kappa=a.kappa, gap=a.gap):
+        for row in per_plane(a.path, kappa=a.kappa, gap=a.gap, geometry=a.geometry, symmetry=a.symmetry):
             print(f"  z {row['z']:.2f}: x {row['x']:.3f} y {row['y']:.3f} angle {row['angle_deg']:.2f} | x {row['sym_x']:.3f} "
-                  f"y {row['sym_y']:.3f} angle {row['sym_angle_deg']:.2f} (C4 misfit {row['c4_misfit']:.3f}); peak {row['peak_na'] * 1e3:.1f} pA, "
+                  f"y {row['sym_y']:.3f} angle {row['sym_angle_deg']:.2f} (C{a.symmetry} misfit {row['c4_misfit']:.3f}); peak {row['peak_na'] * 1e3:.1f} pA, "
                   f"noise {row['noise_na'] * 1e3:.2f} pA")
     if a.json:
         Path(a.json).write_text(json.dumps(r, indent=1, default=float))

@@ -83,6 +83,22 @@ which the real file holds constant); measured between the planes with the same e
 0.92-0.98 of the real (check_twin.py, part 5). The truth file always describes the clean, exact
 volume; with either option on, the stored volume differs from it by the spline and the noise.
 
+Other molecules (option, off by default). `geometry_path` (CLI --geometry) names any planar .xyz (A; the origin is
+the rotation centre and goes to (molecule_x, molecule_y)); the default is the CoPc geometry, data/copc_geometry/copc.xyz,
+and a relative path is taken from the project folder. Elements missing from the spec's apex parameters, tip-body
+weights or current weights are filled in from module tables (UFF_TABLE, BODY_WEIGHTS_TABLE, CURRENT_WEIGHTS_TABLE:
+H, B, C, N, O, F, Si, P, S, Cl, Br, I, Fe, Co, Ni, Cu, Zn, Ag, Au, Pt, Pd) before anything is computed, so the spec
+stored in the file lists every value used; unit tip-body weights stay unit. Atom classes (for the partial charges) are
+N_pyrrole (N bonded to a metal atom), N_aza, C_N, C_H, C_C, and otherwise the element name. The dipole needs a
+charge for every class present and charges that sum to zero; with the dipole off the charges are not checked
+(and are all zero if a class has none). The file's 'system' attribute is the spec's `system`, by default "synthetic
+CoPc twin" for the CoPc geometry and "synthetic <file stem> twin" otherwise. The spec's JSON leaves out
+geometry_path and system at their defaults, so CoPc twins are bit-identical to those made before the option
+existed, and their stored specs load with the default geometry. `Truth.molecule_energy(substrate_mask=...)` refers
+the truth to a reference's own substrate region (Reference.build with corner_a or substrate_mask) instead of the
+10-pixel corner squares. A frame with dx != dy records 'x_pixel_spacing' and 'y_pixel_spacing' in place of the real
+file's 'xy_pixel_spacing' (which nothing reads; square frames keep it).
+
 Simplifications, stated plainly: the molecule is rigid, flat and not tilted with the substrate;
 the CO does not bend; the parts are additive (no many-body terms); the tip body's spheres overlap
 and their contributions are summed; the apex's long-range dispersion is cut off by construction
@@ -131,7 +147,7 @@ the molecule.
 
 Units: angstrom, Hz, pN, meV, N/m, nA; arrays indexed [y, x, z] like the file.
 
-Usage: python -I ps35/twin.py --name twin_pyramid --preset pyramid
+Usage: python -I ps35/twin.py --name twin_pyramid --preset pyramid [--geometry other.xyz] [--out-dir DIR]
 """
 import argparse
 import dataclasses
@@ -150,7 +166,8 @@ from pes import MEV_PER_NM_A2, PN_PER_NM_A, Conversion, Sensor, _semicircle_node
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 REAL_DATA_PATH = PROJECT_DIR / "data" / "zenodo_25105350" / "CoPc_Current_FrequencyShift_clean.h5"
-GEOMETRY_PATH = PROJECT_DIR / "data" / "copc_geometry" / "copc.xyz"
+DEFAULT_GEOMETRY = "data/copc_geometry/copc.xyz"     # TwinSpec.geometry_path's default, relative to the project
+GEOMETRY_PATH = PROJECT_DIR / DEFAULT_GEOMETRY
 TWIN_DIR = PROJECT_DIR / "data" / "twins"
 
 PARTS = ("substrate", "tip_body", "apex", "apex_dipole")
@@ -168,6 +185,22 @@ H5_CHUNKS = (40, 40, 64)
 UFF = {"O": (2.602, 3.500), "C": (4.553, 3.851), "N": (2.992, 3.660), "H": (1.908, 2.886), "Co": (0.607, 2.872)}  # eps meV, rmin A
 UNIT_WEIGHTS = {"Co": 1.0, "N": 1.0, "C": 1.0, "H": 1.0}           # the plan's sphere form has no element weights
 PHYSICAL_WEIGHTS = {"Co": 1.5, "N": 0.9, "C": 1.0, "H": 0.45}       # rough dispersion strength per element (pyramid twin)
+
+# fill-ins for elements a spec does not list (other geometries; never used for CoPc, whose four elements every spec lists).
+# UFF (Rappe et al. 1992): D in kcal/mol x 43.364 meV, x in A, as UFF above. Tip-body and current weights are rough,
+# relative to C and not fitted: PHYSICAL_WEIGHTS and CurrentSpec's defaults, extended by analogy (lighter, harder atoms
+# below C, heavier p-block atoms and metals above; metal centres conduct like Co)
+UFF_TABLE = dict(UFF, **{
+    "B": (7.806, 4.083), "F": (2.168, 3.364), "Si": (17.432, 4.295), "P": (13.226, 4.147), "S": (11.882, 4.035),
+    "Cl": (9.844, 3.947), "Br": (10.884, 4.189), "I": (14.700, 4.500), "Fe": (0.564, 2.912), "Ni": (0.650, 2.834),
+    "Cu": (0.217, 3.495), "Zn": (5.377, 2.763), "Ag": (1.561, 3.148), "Au": (1.691, 3.293), "Pt": (3.469, 2.754),
+    "Pd": (2.081, 2.899)})
+BODY_WEIGHTS_TABLE = dict(PHYSICAL_WEIGHTS, B=1.0, O=0.8, F=0.6, Si=1.6, P=1.5, S=1.5, Cl=1.3, Br=1.7, I=2.2, Fe=1.5,
+                          Ni=1.5, Cu=1.4, Zn=1.3, Ag=1.7, Au=1.8, Pt=1.8, Pd=1.6)
+CURRENT_WEIGHTS_TABLE = {"Co": 3.0, "N": 1.5, "C": 1.0, "H": 0.5, "B": 0.8, "O": 1.2, "F": 0.5, "Si": 1.0, "P": 1.2,
+                         "S": 1.5, "Cl": 0.8, "Br": 1.0, "I": 1.2, "Fe": 3.0, "Ni": 3.0, "Cu": 3.0, "Zn": 2.0, "Ag": 3.0,
+                         "Au": 3.0, "Pt": 3.0, "Pd": 3.0}
+METALS = ("Fe", "Co", "Ni", "Cu", "Zn", "Ag", "Au", "Pt", "Pd")
 
 
 # --- the parameters ----------------------------------------------------------------------
@@ -291,17 +324,37 @@ class TwinSpec:
     pixel_noise: bool = False
     pixel_noise_hz: float = None          # None: the real volume's profile per height
     plane_interpolation: bool = False
+    geometry_path: str = DEFAULT_GEOMETRY  # planar molecule (.xyz); relative paths are taken from the project folder
+    system: str = None                    # the file's 'system' attribute; None: from the geometry (system_text)
 
     @property
     def sensor(self):
         return Sensor(self.f0_hz, self.stiffness_n_per_m, self.amplitude_pm / 100.0)
+
+    @property
+    def geometry_file(self):
+        path = Path(self.geometry_path)
+        return path if path.is_absolute() else PROJECT_DIR / path
+
+    @property
+    def system_text(self):
+        if self.system is not None:
+            return self.system
+        if self.geometry_path == DEFAULT_GEOMETRY:
+            return "synthetic CoPc twin"
+        return f"synthetic {Path(self.geometry_path).stem} twin"
 
     def axes(self):
         """Built exactly as the real file's axes are (0.1 * arange, not rounded), so the default frame is bit-identical."""
         return self.x0 + self.dx * np.arange(self.nx), self.y0 + self.dy * np.arange(self.ny), self.dz * np.arange(self.nz)
 
     def to_json(self):
-        return json.dumps(dataclasses.asdict(self), sort_keys=True)
+        """Optional keys at their defaults are left out, so a CoPc spec's JSON is the one stored before they existed."""
+        d = dataclasses.asdict(self)
+        for key, default in _OPTIONAL_KEYS.items():
+            if d[key] == default:
+                del d[key]
+        return json.dumps(d, sort_keys=True)
 
     @classmethod
     def from_json(cls, text):
@@ -313,6 +366,30 @@ class TwinSpec:
 
     def replace(self, **changes):
         return dataclasses.replace(self, **changes)
+
+    def with_elements(self, elements):
+        """This spec with every element of `elements` given apex parameters, tip-body and current weights, filled in from
+        UFF_TABLE, BODY_WEIGHTS_TABLE (1.0 if the body's weights are all 1) and CURRENT_WEIGHTS_TABLE. The same object
+        when nothing is missing (CoPc)."""
+        def missing(table, extra=()):
+            return [e for e in dict.fromkeys(list(elements) + list(extra)) if e not in table]
+        body = self.tip_body.element_weights
+        need = dict(apex=missing(self.apex.params, [self.apex.atom]), body=missing(body), current=missing(self.current.weights))
+        if not any(need.values()):
+            return self
+        unit = set(body.values()) == {1.0}
+        tables = dict(apex=UFF_TABLE, body=None if unit else BODY_WEIGHTS_TABLE, current=CURRENT_WEIGHTS_TABLE)
+        unknown = sorted({e for key, table in tables.items() if table is not None for e in need[key] if e not in table})
+        if unknown:
+            raise ValueError(f"no parameters for element(s) {unknown}: add them to the spec (apex.params, tip_body.element_weights, "
+                             "current.weights)")
+        return self.replace(
+            apex=dataclasses.replace(self.apex, params={**self.apex.params, **{e: list(UFF_TABLE[e]) for e in need["apex"]}}),
+            tip_body=dataclasses.replace(self.tip_body, element_weights={**body, **{e: 1.0 if unit else BODY_WEIGHTS_TABLE[e] for e in need["body"]}}),
+            current=dataclasses.replace(self.current, weights={**self.current.weights, **{e: CURRENT_WEIGHTS_TABLE[e] for e in need["current"]}}))
+
+
+_OPTIONAL_KEYS = {"geometry_path": DEFAULT_GEOMETRY, "system": None}
 
 
 def preset(name):
@@ -350,15 +427,15 @@ def read_xyz(path=GEOMETRY_PATH):
 
 
 def atom_classes(elements, xyz):
-    """Chemical class of each atom, for the partial charges: Co, N_pyrrole (bonded to Co), N_aza,
-    C_N (bonded to N), C_H (bonded to H), C_C (the rest), H."""
+    """Chemical class of each atom, for the partial charges: N_pyrrole (bonded to a metal atom, Co in CoPc), N_aza,
+    C_N (bonded to N), C_H (bonded to H), C_C (the rest), and the element name for every other atom (Co, H, ...)."""
     dist = np.linalg.norm(xyz[:, None, :] - xyz[None, :, :], axis=-1)
     out = []
     for i, e in enumerate(elements):
-        bonded = [elements[j] for j in np.flatnonzero((dist[i] < 1.6 if e != "Co" else dist[i] < 2.2) & (dist[i] > 0))]
+        bonded = [elements[j] for j in np.flatnonzero((dist[i] < 1.6 if e not in METALS else dist[i] < 2.2) & (dist[i] > 0))]
         if e == "N":
-            near_co = any(elements[j] == "Co" and dist[i, j] < 2.2 for j in range(len(elements)))
-            out.append("N_pyrrole" if near_co else "N_aza")
+            near_metal = any(elements[j] in METALS and dist[i, j] < 2.2 for j in range(len(elements)))
+            out.append("N_pyrrole" if near_metal else "N_aza")
         elif e == "C":
             out.append("C_N" if "N" in bonded else "C_H" if "H" in bonded else "C_C")
         else:
@@ -373,8 +450,10 @@ class Molecule:
     xyz: np.ndarray        # (n, 3): x, y in the frame; height above the molecule plane
 
 
-def place_molecule(spec, path=GEOMETRY_PATH):
-    elements, xyz = read_xyz(path)
+def place_molecule(spec, path=None):
+    """The spec's molecule (its geometry_path, or `path`), rotated by molecule_angle_deg about the file's origin, which goes
+    to (molecule_x, molecule_y)."""
+    elements, xyz = read_xyz(spec.geometry_file if path is None else path)
     classes = atom_classes(elements, xyz)
     a = math.radians(spec.molecule_angle_deg)
     rot = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
@@ -402,13 +481,16 @@ class Model:
     Each method returns three arrays (columns, heights), float64."""
 
     def __init__(self, spec):
-        self.spec = spec
         self.molecule = mol = place_molecule(spec)
+        self.spec = spec = spec.with_elements(mol.elements)    # the same spec for CoPc
         eps_o, rm_o = spec.apex.params[spec.apex.atom]
         self.lj = [(math.sqrt(eps_o * spec.apex.params[e][0]) * spec.apex.scale, 0.5 * (rm_o + spec.apex.params[e][1]))
                    for e in mol.elements]
-        q = np.array([spec.dipole.charges[c] for c in mol.classes], dtype=float)
-        if abs(q.sum()) > 1e-9:
+        missing = sorted({c for c in mol.classes if c not in spec.dipole.charges})
+        if spec.dipole.enabled and missing:
+            raise ValueError(f"the dipole needs a partial charge for atom class(es) {missing} (DipoleSpec.charges)")
+        q = np.array([0.0 if missing else spec.dipole.charges[c] for c in mol.classes], dtype=float)   # unused with the dipole off
+        if spec.dipole.enabled and abs(q.sum()) > 1e-9:
             raise ValueError(f"partial charges must sum to zero, not {q.sum():.3g}")
         self.charges = q - q.mean()   # exactly neutral up to rounding
         self.body_spheres = spec.tip_body.spheres()
@@ -613,8 +695,9 @@ class Plan:
     """Everything a spec fixes before any column is computed: the model, the node sets, the matrices."""
 
     def __init__(self, spec):
-        self.spec, self.sensor = spec, spec.sensor
         self.model = Model(spec)
+        self.spec = spec = self.model.spec       # with any element the spec lacked filled in
+        self.sensor = spec.sensor
         self.x, self.y, self.z = spec.axes()
         if self.z[-1] < LATTICE_TOP:
             raise ValueError("the z axis must reach the reference lattice's top (10 A)")
@@ -726,7 +809,7 @@ def _write_attrs(h, spec, x, y, z, ranges):
     h.attrs.update({
         "data_description": ("Clean continuous Current and Frequency Shift (synthetic twin generated by ps35/twin.py; "
                              + ("carries seeded pixel noise, see twin_spec" if spec.pixel_noise else "noise-free") + ")"),
-        "system": "synthetic CoPc twin",
+        "system": spec.system_text,
         "axis_order": "y, x, z",
         "generator": "ps35/twin.py",
         "derived_from": f"{REAL_DATA_PATH.name} (instrument attributes and Noise group only)",
@@ -737,12 +820,15 @@ def _write_attrs(h, spec, x, y, z, ranges):
         "coordinate_unit": "Å", "current_unit": "nA", "frequency_shift_unit": "Hz",
         "dimensions": np.array([len(y), len(x), len(z)]),
         "x_range": np.array([x[0], x[-1]]), "y_range": np.array([y[0], y[-1]]), "z_range": np.array([z[0], z[-1]]),
-        "xy_pixel_spacing": float(spec.dx), "z_spacing": float(spec.dz),
+        **({"xy_pixel_spacing": float(spec.dx)} if spec.dx == spec.dy else {"x_pixel_spacing": float(spec.dx), "y_pixel_spacing": float(spec.dy)}),
+        "z_spacing": float(spec.dz),
         "current_min": ranges["current"][0], "current_max": ranges["current"][1],
         "frequency_shift_min": ranges["df"][0], "frequency_shift_max": ranges["df"][1],
         "noise_description": ("Copied from the real file's empirical corner noise; the stored volume carries no noise"
                               if not spec.pixel_noise else "Copied from the real file; the stored volume carries seeded pixel noise (twin_spec)"),
     })
+    if spec.dx != spec.dy and "xy_pixel_spacing" in h.attrs:   # copied from the real file, which is square
+        del h.attrs["xy_pixel_spacing"]
 
 
 def generate(spec, out_dir=TWIN_DIR, verbose=True):
@@ -752,6 +838,7 @@ def generate(spec, out_dir=TWIN_DIR, verbose=True):
     h5_path, truth_path = twin_paths(spec.name, out_dir)
     h5_path.parent.mkdir(parents=True, exist_ok=True)
     plan = Plan(spec)
+    spec = plan.spec
     x, y, z = plan.x, plan.y, plan.z
     nl = len(plan.lattice)
     truth = {f"{kind}_{p}": np.zeros((len(y), len(x), nl), np.float32) for p in PARTS for kind in ("energy", "force", "df")}
@@ -843,12 +930,15 @@ class Truth:
             raise ValueError("z_top must be the lattice top (10 A) or the data's top")
         return (u - ut[:, :, None] - ft[:, :, None] * (z_top - self.z) / MEV_A_TO_PN, f - ft[:, :, None])
 
-    def molecule_energy(self, corner=10):
+    def molecule_energy(self, corner=10, substrate_mask=None):
         """Molecule-specific energy exactly as ps35/reference.py defines it: the total with zero energy and
-        force at 10 A, minus its mean over the four corner squares."""
+        force at 10 A, minus its mean over the four corner squares, or over `substrate_mask` [y, x] (a reference's own
+        substrate region, Reference.corner_mask, for one built with corner_a or substrate_mask)."""
         from reference import corner_mask
         u, _ = self.rezeroed("total", LATTICE_TOP)
-        return u - u[corner_mask(u.shape[:2], corner)].mean(axis=0)
+        if substrate_mask is None:
+            return u - u[corner_mask(u.shape[:2], corner)].mean(axis=0)
+        return u - u[np.asarray(substrate_mask, dtype=bool)].mean(axis=0)
 
 
 def truth_path(name_or_path, out_dir=TWIN_DIR):
@@ -870,7 +960,7 @@ def load_truth(name_or_path, out_dir=TWIN_DIR):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Generate a synthetic twin of the CoPc volume.")
+    p = argparse.ArgumentParser(description="Generate a synthetic twin of the CoPc volume (or of another planar molecule).")
     p.add_argument("--name", required=True)
     p.add_argument("--preset", default="pyramid", choices=("sphere", "pyramid", "pyramid_tail"))
     p.add_argument("--amplitude-pm", type=float, default=None)
@@ -878,14 +968,20 @@ def main(argv=None):
     p.add_argument("--pixel-noise", action="store_true")
     p.add_argument("--plane-interpolation", action="store_true")
     p.add_argument("--out-dir", default=str(TWIN_DIR))
+    p.add_argument("--geometry", help="planar molecule (.xyz, A, rotation centre at the origin) in place of CoPc")
+    p.add_argument("--system", help="the file's 'system' attribute (default: from the geometry)")
     a = p.parse_args(argv)
     spec = preset(a.preset).replace(name=a.name)
-    for key, value in (("amplitude_pm", a.amplitude_pm), ("seed", a.seed)):
+    geometry = Path(a.geometry).resolve() if a.geometry is not None else GEOMETRY_PATH.resolve()
+    if geometry != GEOMETRY_PATH.resolve():     # stored relative to the project when inside it
+        inside = geometry.is_relative_to(PROJECT_DIR.resolve())
+        spec = spec.replace(geometry_path=str(geometry.relative_to(PROJECT_DIR.resolve()) if inside else geometry))
+    for key, value in (("amplitude_pm", a.amplitude_pm), ("seed", a.seed), ("system", a.system)):
         if value is not None:
             spec = spec.replace(**{key: value})
     spec = spec.replace(pixel_noise=a.pixel_noise, plane_interpolation=a.plane_interpolation)
     print(f"generating {spec.name} (preset {a.preset}, tip body {spec.tip_body.kind}, dipole {'on' if spec.dipole.enabled else 'off'}, "
-          f"amplitude {spec.amplitude_pm:g} pm)")
+          f"amplitude {spec.amplitude_pm:g} pm" + ("" if spec.geometry_path == DEFAULT_GEOMETRY else f", geometry {spec.geometry_path}") + ")")
     h5_path, truth_path, seconds = generate(spec, a.out_dir)
     print(f"wrote {h5_path} ({h5_path.stat().st_size / 1e6:.0f} MB) and {truth_path} ({truth_path.stat().st_size / 1e6:.0f} MB) in {seconds:.0f} s")
 

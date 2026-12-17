@@ -15,6 +15,11 @@ Usage: python -I ps35/check_lateral_model.py     (after: python -I ps35/benchmar
    columns, and the comparisons read only the standard and model suites' seed-1 runs, as
    benchmark.py --report and check_benchmark.py do.
 
+5. Any substrate region (added 17 Dec): the corner squares give the blocks they always gave;
+   any other region is cut into blocks that cover it once; the variance of the mean over
+   blocks of different sizes equals the plain formula; weighted extra columns give the
+   weighted mean, and no weights the plain mean, as before.
+
 Done when, as the plan put it: tiers found without audit numbers land near the check table;
 active beats uniform at equal time; coverage near 95%. The second is answered differently from
 what the plan expected, and part 4 says how.
@@ -236,6 +241,48 @@ report(all(0.5 <= t["2"] <= 3.0 and t["1"] <= 2.0 for t in tiers),
        + " A, a 1 A grid below " + " to ".join(f"{v:.1f}" for v in (min(t["1"] for t in tiers), max(t["1"] for t in tiers))) + " A (check table: 2 and 1 A)")
 note("'active beats uniform': the plan expected adaptive placement to win. It does not on this sample (study_adaptive_placement.py: 28% less time for "
      "36% more energy error); what wins is the model, on a uniform grid of short columns")
+
+print("\n5. Any substrate region")
+from lateral_model import block_weights, corner_blocks, region_weights, substrate_regions  # noqa: E402
+
+rows, cols = np.where(ref.corner_mask.any(axis=1))[0], np.where(ref.corner_mask.any(axis=0))[0]
+halves = lambda i: (i[:int(np.argmax(np.diff(i))) + 1], i[int(np.argmax(np.diff(i))) + 1:])  # noqa: E731
+before = [(ref.x[c], ref.y[r]) for r in halves(rows) for c in halves(cols)]   # the rule before 17 Dec
+now = corner_blocks(ref.x, ref.y, ref.corner_mask)
+report(len(now) == 4 and all(np.array_equal(a, c) and np.array_equal(b, d) for (a, b), (c, d) in zip(now, before)) and block_weights(now) is None,
+       "the four corner squares: the same four blocks in the same order as before, equally large, so no weights")
+region = np.zeros_like(ref.corner_mask)
+region[150:180, 0:10] = region[150:160, 10:30] = True   # an L (500 pixels)
+region[0:8, 120:200] = True                             # a band (640 pixels)
+region[60:63, 100] = region[61, 99:102] = True          # a plus sign (5 pixels)
+cover = np.zeros(region.shape, dtype=int)
+for bx, by in corner_blocks(ref.x, ref.y, region):
+    cover[np.ix_([ref.site(0.0, v)[0] for v in by], [ref.site(v, 0.0)[1] for v in bx])] += 1
+blocks_odd = corner_blocks(ref.x, ref.y, region)
+report(np.array_equal(cover, region.astype(int)) and len(substrate_regions(region)) == 3,
+       f"a band, an L and a plus sign (three parts, {int(region.sum())} pixels): {len(blocks_odd)} rectangular blocks that cover the region once each")
+uneven = [(np.array([0.2, 0.6, 1.0]), np.array([0.4, 0.9])), (np.array([4.0, 4.4]), np.array([5.0])), (np.array([2.5]), np.array([1.0, 2.0, 3.0]))]
+uneven_points = np.array([(a, b) for bx, by in uneven for b in by for a in bx])
+k_uneven = kernel(uneven_points, pos)
+dense_uneven = float(np.mean(kernel(uneven_points, uneven_points) - k_uneven @ dense @ k_uneven.T))
+gap = abs(gp.mean_variance(uneven, block_weights(uneven)) - dense_uneven)
+report(gap < 1e-9 and block_weights(uneven) is not None,
+       f"on the uneven 6 x 7 grid, the variance of the mean over three blocks of 6, 2 and 3 positions, weighted by size, equals the plain formula (difference {gap:.0e})")
+small_x = np.arange(0.0, 6.0, 0.25)
+small_mask = np.zeros((len(small_x), len(small_x)), dtype=bool)
+small_mask[:3, :3] = small_mask[-3:, -6:] = True        # parts of 9 and 18 pixels
+grid = np.arange(0.0, 6.0, 1.0)
+heights = np.linspace(0.0, 5.0, 6)
+columns = np.exp(-heights)[None, None, :] + 0.01 * rng.standard_normal((len(grid), len(grid), len(heights)))
+extra_xy = [(0.25, 0.25), (0.25, 0.5), (5.0, 5.5), (4.5, 5.5), (5.5, 5.5)]
+extra_vals = np.array([np.full(len(heights), v) for v in (1.0, 1.0, 4.0, 4.0, 4.0)])
+extra_std = np.full_like(extra_vals, 0.01)
+w = region_weights(small_x, small_x, small_mask, extra_xy)
+plain = estimate_volume(grid, grid, columns, np.full_like(columns, 0.01), small_x, small_x, heights, small_mask, None, 1.0, extra_vals, extra_std)
+weighted = estimate_volume(grid, grid, columns, np.full_like(columns, 0.01), small_x, small_x, heights, small_mask, None, 1.0, extra_vals, extra_std, corner_weights=w)
+report(np.allclose(plain[2], 2.8) and np.allclose(weighted[2], (9 * 1.0 + 18 * 4.0) / 27) and np.array_equal(plain[0], weighted[0]),
+       f"extra columns in parts of 9 and 18 pixels (2 and 3 columns): weighted, their mean is the mean over the region's pixels ({weighted[2][0]:.3f}); "
+       f"unweighted, the plain mean ({plain[2][0]:.3f}); the volume itself is the same")
 
 print("\nRESULT:", "all checks passed" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

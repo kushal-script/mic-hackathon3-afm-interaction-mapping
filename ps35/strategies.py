@@ -17,7 +17,14 @@ What they share, so that only the way of measuring differs between them:
 - The same approach and self-calibration (about 3.5 s, counted in the time).
 - The same grid, centred in the frame and visited in serpentine order.
 - A few extra columns inside the corner squares, because the substrate curve is defined as the
-  mean over those squares and a sparse grid puts at most one position in each.
+  mean over those squares and a sparse grid puts at most one position in each. The squares are
+  the lattice's substrate region, which may be any region (17 Dec): the extra columns are then
+  spread over each of its connected parts (a region of more than four parts shares the four
+  squares' number of them by size; corner_points), and where the parts differ in size or in
+  their number of curves the curves are averaged with weights (lateral_model.region_weights).
+  For the four corner squares positions, order and mean are what they always were.
+- The lattice's heights: a policy refuses a lattice that reaches above the heights it measures
+  (10 A by default; a reference built with a higher z_top_molecule).
 - The same way from grid to lattice: cubic interpolation across the surface.
 - The same error bars: the measurement noise carried to the lattice, plus what the grid cannot
   resolve. The second part is found by cross-validation: every measured column is predicted
@@ -35,17 +42,18 @@ import numpy as np
 from scipy.interpolate import Akima1DInterpolator, RectBivariateSpline
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lateral_model import estimate_volume, unresolved_variance  # noqa: E402
+from lateral_model import default_corners, estimate_volume, region_weights, substrate_regions, unresolved_variance  # noqa: E402
 
 # The heights the experimenters measured, up to 10 A: 0.1 A apart below 1 A, coarser above.
 EXPERIMENT_HEIGHTS = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.25, 2.5, 3.0, 3.25, 3.5, 3.75,
                       4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 9.0, 10.0)
-CALIBRATION_S = 3.47  # what Instrument.calibrate() costs with its defaults
+CALIBRATION_S = 3.47  # what Instrument.calibrate() costs with its defaults when its damping test passes (the height-step fallback adds 5.0 s, not counted here)
+MAX_PARTS = 4         # a substrate region of more connected parts shares MAX_PARTS x per_side^2 extra columns (corner_points)
 
 
 @dataclass(frozen=True)
 class Lattice:
-    """Where the estimate is wanted: axes in angstrom, and the corner squares that define the substrate."""
+    """Where the estimate is wanted: axes in angstrom, and the corner squares that define the substrate (any substrate region)."""
     x: np.ndarray
     y: np.ndarray
     z: np.ndarray
@@ -85,26 +93,54 @@ def serpentine(xs, ys):
 
 
 def corner_points(lattice, per_side=2):
-    """per_side x per_side positions inside each corner square, taken from the lattice's own pixels."""
-    rows, cols = np.where(lattice.corner_mask.any(axis=1))[0], np.where(lattice.corner_mask.any(axis=0))[0]
+    """per_side x per_side positions inside each corner square, taken from the lattice's own pixels.
 
-    def blocks(indices):
-        cut = int(np.argmax(np.diff(indices))) + 1
-        return indices[:cut], indices[cut:]
+    Any substrate region: the same per_side x per_side pattern over the bounding box of each connected part, the parts in the
+    order of their first pixel, row by row (lateral_model.substrate_regions). A position that falls outside its part (a part that
+    is not a rectangle), or on a pixel already taken (a part thinner than per_side), is moved to the part's nearest pixel not yet
+    taken; a part with fewer pixels than per_side^2 gets one position at each. A region of more than MAX_PARTS parts (a speckled
+    mask) shares MAX_PARTS x per_side^2 positions instead: each part gets a number in proportion to its pixels (largest
+    remainders; the smallest parts may get none and then drop out of the substrate mean, lateral_model.region_weights), spread
+    over its pixels in raster order. For the four corner squares: the positions and order they always had."""
+    def inside(first, n):
+        return np.round(first + (np.arange(per_side) + 0.5) / per_side * (n - 1)).astype(int)
 
-    def inside(block, axis):
-        picks = np.round(block[0] + (np.arange(per_side) + 0.5) / per_side * (len(block) - 1)).astype(int)
-        return axis[picks]
-
+    x, y = np.asarray(lattice.x), np.asarray(lattice.y)
+    parts = substrate_regions(lattice.corner_mask)
     points = []
-    for row_block in blocks(rows):
-        for col_block in blocks(cols):
-            points += [(float(x), float(y)) for y in inside(row_block, lattice.y) for x in inside(col_block, lattice.x)]
+    if len(parts) > MAX_PARTS:
+        budget = MAX_PARTS * per_side ** 2
+        sizes = np.array([len(rows) for rows, _ in parts], dtype=float)
+        share = budget * sizes / sizes.sum()
+        counts = np.floor(share).astype(int)
+        for k in np.argsort(-(share - counts), kind="stable")[:budget - int(counts.sum())]:
+            counts[k] += 1
+        for (rows, cols), m in zip(parts, counts):
+            m = min(int(m), len(rows))
+            if m:
+                picks = np.round((np.arange(m) + 0.5) / m * len(rows) - 0.5).astype(int)
+                points += [(float(x[cols[k]]), float(y[rows[k]])) for k in picks]
+        return points
+    for rows, cols in parts:
+        r0, c0 = rows.min(), cols.min()
+        part = set(zip(rows.tolist(), cols.tolist()))
+        taken = set()
+        for iy in inside(r0, rows.max() - r0 + 1):
+            for ix in inside(c0, cols.max() - c0 + 1):
+                if (int(iy), int(ix)) not in part or (int(iy), int(ix)) in taken:
+                    free = [k for k in range(len(rows)) if (int(rows[k]), int(cols[k])) not in taken]
+                    if not free:   # every pixel of the part already has a position
+                        continue
+                    gap = [np.hypot(x[cols[k]] - x[ix], y[rows[k]] - y[iy]) for k in free]
+                    k = free[int(np.argmin(gap))]
+                    iy, ix = rows[k], cols[k]
+                taken.add((int(iy), int(ix)))
+                points.append((float(x[ix]), float(y[iy])))
     return points
 
 
 def in_corner(lattice, x, y):
-    """Whether the lattice pixel nearest to (x, y) belongs to a corner square."""
+    """Whether the lattice pixel nearest to (x, y) belongs to a corner square (to the substrate region)."""
     return bool(lattice.corner_mask[int(np.argmin(np.abs(lattice.y - y))), int(np.argmin(np.abs(lattice.x - x)))])
 
 
@@ -150,6 +186,10 @@ class GridPolicy:
     def extra_time_s(self, settle_s):
         return self.column_time_s(settle_s)
 
+    def top_height(self):
+        """The highest height this policy measures; a lattice above it is refused (run)."""
+        return math.inf
+
     def settings(self):
         return dict(pitch=self.pitch, corner_columns=self.corner_columns)
 
@@ -164,8 +204,11 @@ class GridPolicy:
         return CALIBRATION_S + len(xs) * len(ys) * self.column_time_s(settle_s) + len(extra) * self.extra_time_s(settle_s)
 
     def run(self, instrument, lattice):
-        xs, ys, extra = self.positions(instrument.bounds, lattice)
         heights = np.asarray(lattice.z, dtype=float)
+        if heights[-1] > self.top_height() + 1e-9:
+            raise ValueError(f"the lattice reaches {heights[-1]:g} A, above the {self.top_height():g} A that {self.name} measures to "
+                             "(a reference built with a higher z_top_molecule)")
+        xs, ys, extra = self.positions(instrument.bounds, lattice)
         instrument.start(float(xs[0]), float(ys[0]))
         instrument.calibrate()
         values, stds = np.empty((len(ys), len(xs), len(heights))), np.empty((len(ys), len(xs), len(heights)))
@@ -190,11 +233,24 @@ class GridPolicy:
         return Estimate(self.name, df, std, substrate, np.array(measured), instrument.elapsed_s, instrument.settle_s, instrument.n_calls,
                         dict(self.settings(), n_positions=len(measured), grid=(len(xs), len(ys))), energy_std, info)
 
+    def corner_weights(self, xs, ys, lattice, n_curves):
+        """Weights of the curves measured in the substrate region (grid columns in serpentine order, then the extra columns), for
+        a region whose parts differ in size or in their number of curves (lateral_model.region_weights); None for the plain mean,
+        as for the four corners."""
+        if default_corners(lattice.corner_mask):
+            return None
+        at = [(float(xs[i]), float(ys[j])) for j, i in serpentine(xs, ys) if in_corner(lattice, xs[i], ys[j])]
+        at += corner_points(lattice, self.corner_columns) if self.corner_columns else []
+        return region_weights(lattice.x, lattice.y, lattice.corner_mask, at) if len(at) == n_curves else None
+
     def estimate(self, instrument, xs, ys, values, stds, lattice, corner_curves):
         """From the grid of columns to the lattice: (frequency shift, its standard deviation, substrate curve, energy std or None, info)."""
         df, std = lattice_estimate(xs, ys, values, stds, lattice)
-        if corner_curves:
+        weights = self.corner_weights(xs, ys, lattice, len(corner_curves)) if corner_curves else None
+        if corner_curves and weights is None:
             substrate = np.mean(corner_curves, axis=0)
+        elif corner_curves:
+            substrate = weights @ np.asarray(corner_curves, dtype=float)
         else:  # no column in any corner square: fall back on the interpolated values there
             substrate = df[lattice.corner_mask].mean(axis=0)
         return df, std, substrate, None, {}
@@ -230,6 +286,9 @@ class StepAndWait(GridPolicy):
     def column_time_s(self, settle_s):
         return settle_s + len(self.heights) * self.wait_s + float(self.reads.sum())
 
+    def top_height(self):
+        return float(self.heights[-1])
+
     def column(self, instrument, x, y, heights):
         order = range(len(self.heights) - 1, -1, -1) if self._descend else range(len(self.heights))
         self._descend = not self._descend
@@ -256,6 +315,9 @@ class FittedColumns(GridPolicy):
 
     def settings(self):
         return dict(super().settings(), duration=self.duration, z_hi=self.z_hi, hold_s=self.hold_s, top_share=self.top_share)
+
+    def top_height(self):
+        return self.z_hi
 
     def column_time_s(self, settle_s):
         """Mean of a descent and an ascent, which alternate; the ascent's top hold depends on how far the stage lags."""
@@ -328,4 +390,8 @@ class ModelledColumns(FittedColumns):
         heights, to_energy, _, _ = conversion_matrices(sensor, float(lattice.z[-1]))
         row = to_energy[0] if len(heights) == len(lattice.z) and np.allclose(heights, lattice.z) else None
         extra = dict(corner_values=np.array(self.extra_curves), corner_stds=np.array(self.extra_stds)) if self.extra_curves else {}
+        if self.extra_curves and not default_corners(lattice.corner_mask):   # any other region: weights where parts differ (region_weights)
+            weights = region_weights(lattice.x, lattice.y, lattice.corner_mask, corner_points(lattice, self.corner_columns))
+            if weights is not None and len(weights) == len(self.extra_curves):
+                extra["corner_weights"] = weights
         return estimate_volume(xs, ys, values, stds, lattice.x, lattice.y, lattice.z, lattice.corner_mask, row, self.pitch, **extra)

@@ -13,6 +13,10 @@ the reference lattice, and the positions it measured, so the reference's scores 
 4. Each policy end to end on a coarse grid: shapes, time accounting, predicted time, scores.
 5. The same grid measured both ways, and a finer grid: the policies differ in time, and the
    error follows the grid as part 2 predicts.
+6. Any substrate region (added 17 Dec): on the corner squares the extra columns are where
+   they always were; on a strip, on a part that is not a rectangle and on parts of different
+   sizes they fall inside, once each, in a fixed order, and the substrate curve is the mean
+   over the region's pixels.
 
 Which method wins at equal time is the benchmark's question (piece 6), not this script's.
 Lines marked "note" report numbers to quote; they are not pass or fail.
@@ -157,6 +161,64 @@ same = FittedColumns(2.0)
 with Instrument(seed=1) as inst:
     again = same.run(inst, lattice)
 report(np.array_equal(again.df, fit2[0].df) and again.time_s == fit2[0].time_s, "the same policy with the same seed gives the same volume and the same time")
+
+print("\n6. Any substrate region")
+from lateral_model import region_weights, substrate_regions  # noqa: E402
+
+
+def old_corner_points(lat, per_side):
+    """The rule before 17 Dec, for four corner squares: split the rows and the columns at their largest gap."""
+    rows, cols = np.where(lat.corner_mask.any(axis=1))[0], np.where(lat.corner_mask.any(axis=0))[0]
+
+    def blocks(indices):
+        cut = int(np.argmax(np.diff(indices))) + 1
+        return indices[:cut], indices[cut:]
+
+    def inside(block, axis):
+        return axis[np.round(block[0] + (np.arange(per_side) + 0.5) / per_side * (len(block) - 1)).astype(int)]
+
+    return [(float(x), float(y)) for rb in blocks(rows) for cb in blocks(cols) for y in inside(rb, lat.y) for x in inside(cb, lat.x)]
+
+
+report(all(corner_points(lattice, k) == old_corner_points(lattice, k) for k in (1, 2, 3, 4)),
+       "on the four corner squares, 1 to 4 per side: the same positions in the same order as the rule before 17 Dec")
+
+
+def with_region(mask):
+    return Lattice(ref.x, ref.y, ref.z, mask)
+
+
+strip = np.zeros_like(ref.corner_mask)
+strip[:11] = True                                             # the bottom 1 A of the frame, one part
+points = corner_points(with_region(strip), 3)
+report(len(points) == 9 and len(set(points)) == 9 and all(in_corner(with_region(strip), x, y) for x, y in points),
+       f"a strip along the bottom edge (one part, {int(strip.sum())} pixels): 9 positions, all inside and distinct, x from {points[0][0]:.1f} to {points[2][0]:.1f} A")
+odd = np.zeros_like(ref.corner_mask)
+odd[150:180, 0:10] = odd[150:160, 10:30] = True               # an L, not a rectangle (500 pixels)
+odd[0:8, 120:200] = True                                      # and a band at the bottom right (640 pixels)
+parts = substrate_regions(odd)
+points = corner_points(with_region(odd), 3)
+inside = [bool(odd[ref.site(x, y)]) for x, y in points]
+report([len(r) for r, _ in parts] == [640, 500] and len(points) == 18 and all(inside) and len(set(points)) == 18 and corner_points(with_region(odd), 3) == points,
+       "an L-shaped part and a band, of 500 and 640 pixels: parts in the order of their first pixel (the band first), 9 positions in each, "
+       "all inside and distinct, the same on a second call")
+pitch = 2.0
+xs, ys = grid_axis(0.0, 19.9, pitch), grid_axis(0.0, 19.9, pitch)
+policy = FittedColumns(pitch)
+odd_lattice = with_region(odd)
+at = [(float(xs[i]), float(ys[j])) for j, i in serpentine(xs, ys) if in_corner(odd_lattice, xs[i], ys[j])] + corner_points(odd_lattice, 2)
+label = np.zeros(odd.shape, dtype=int)
+for k, (r, c) in enumerate(parts, 1):
+    label[r, c] = k
+level = {1: 1.0, 2: 3.0}                                      # a substrate curve that differs between the two parts
+curves = [np.full(len(ref.z), level[int(label[ref.site(x, y)])]) for x, y in at]
+_, _, substrate, _, _ = policy.estimate(None, xs, ys, np.zeros((len(ys), len(xs), len(ref.z))), np.zeros((len(ys), len(xs), len(ref.z))), odd_lattice, curves)
+truth = (640 * 1.0 + 500 * 3.0) / 1140
+report(np.allclose(substrate, truth, atol=1e-12) and abs(float(np.mean(curves)) - truth) > 0.05,
+       f"parts of different sizes: the {len(curves)} curves measured there ({sum(1 for c in curves if c[0] == 1.0)} and {sum(1 for c in curves if c[0] == 3.0)} "
+       f"per part) are weighted by part size over number of curves, and their mean is the mean over the region's pixels ({substrate[0]:.4f}; plain mean {np.mean(curves):.4f})")
+report(region_weights(ref.x, ref.y, ref.corner_mask, corner_points(lattice, 3)) is None and region_weights(ref.x, ref.y, strip, corner_points(with_region(strip), 3)) is None,
+       "on the four corner squares and on a single part no weights are made: the plain mean, as before")
 
 print("\nRESULT:", "all checks passed" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

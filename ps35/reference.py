@@ -46,9 +46,38 @@ Lennard-Jones (12, g) fit of every pixel's force curve from its minimum outward.
 interpolating between measured planes is already in the file, whose 3001 heights are their
 interpolation of 38 planes.
 
+Options for other systems (17 Dec)
+----------------------------------
+Reference.build takes opt-in keywords; without them it builds exactly what it always built.
+- molecule_fraction: "over the molecule" is where the closest-plane energy is below this
+  fraction of its deepest value, for adsorbates too weak for the absolute -20 meV.
+  molecule_mask: a boolean [y, x] mask given by the caller instead.
+  molecule_fraction lies in (0, 1).
+- kernel_a, corner_a: the kernel and the corner squares in angstrom (0.5 and 1.0 A are the
+  5 and 10 pixels of the CoPc grid), for files with other pixel sizes, each axis with its own
+  pixel size. A length becomes the nearest whole number of pixels, halves rounded up
+  (to_pixels). The noise squares keep their ratio to the corner squares (1.5).
+- substrate_mask: the substrate region, a [y, x] mask of the frame's shape (boolean, or 0/1)
+  or rectangles (x_lo, x_hi, y_lo, y_hi) in angstrom, for frames without bare corners. It is
+  stored as `corner_mask`, which the policies and scores already follow, and the noise is read
+  there. Each connected part of it gets its own extra columns (strategies.corner_points), so a
+  region of many small parts costs more acquisition time than four squares.
+- z_top_molecule: where the molecule-specific energy and force are set to zero; at most the top
+  of the data. The benchmark's policies measure up to 10 A (FittedColumns' z_hi, the step and
+  wait heights) and refuse a lattice that goes higher, and the generated volumes' truth stops at
+  10 A (twin.LATTICE_TOP).
+- stiffness_n_per_m: the cantilever stiffness, for a file without the 'spring_constant'
+  attribute, which TipVoxel's format does not require (pes.file_stiffness); meta records the
+  stiffness used, as it always has.
+An option that is used is recorded in `meta`; `settings` gives every one of them, with the
+defaults for files saved before they existed. An empty molecule mask or substrate region
+fails at build, and `check_masks` lets the benchmark refuse such a reference before it
+acquires anything.
+
 Units: angstrom, Hz, pN, meV. Arrays are indexed [y, x, z], like the file.
 """
 import json
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -69,22 +98,63 @@ SMOOTH_ABOVE = 1.0        # the 5 x 5 kernel is applied above this height
 KERNEL = 5                # pixels
 CORNER = 10               # pixels: side of each corner square that defines the substrate
 MOLECULE_BELOW_MEV = -20.0  # "over the molecule": reference energy at the closest plane below this
+NOISE_CORNER = 15         # pixels: side of the squares the file's own noise figure was taken from
 TIERS = {"0-1 A": (0.0, 1.0), "1-3 A": (1.0, 3.0), "3-10 A": (3.0, 10.0)}
 MEV_PER_PN_A = MEV_PER_NM_A2 / PN_PER_NM_A
 
 
-def load_volume(path=DATA_PATH):
-    """The full stored frequency-shift volume [y, x, z] with its axes and the sensor's constants."""
+def load_volume(path=DATA_PATH, stiffness_n_per_m=None):
+    """The full stored frequency-shift volume [y, x, z] with its axes and the sensor's constants (the stiffness given,
+    or the file's 'spring_constant')."""
     import h5py
     with h5py.File(path, "r") as h:
         x, y, z = h["x"][...], h["y"][...], h["z"][...]
         df = h["FrequencyShift"][...]
-    return x, y, z, df, Sensor.from_file(path)
+    return x, y, z, df, Sensor.from_file(path, stiffness_n_per_m)
 
 
 def corner_mask(shape, side=CORNER):
+    """Four squares in the corners of a [y, x] frame; side in pixels, or (rows, columns) for rectangles."""
+    sy, sx = (side, side) if np.isscalar(side) else (int(side[0]), int(side[1]))
     mask = np.zeros(shape, dtype=bool)
-    mask[:side, :side] = mask[:side, -side:] = mask[-side:, :side] = mask[-side:, -side:] = True
+    mask[:sy, :sx] = mask[:sy, -sx:] = mask[-sy:, :sx] = mask[-sy:, -sx:] = True
+    return mask
+
+
+def pixel_size(axis):
+    return float(np.median(np.diff(np.asarray(axis, dtype=float))))
+
+
+def to_pixels(length_a, pixel_a, odd=False):
+    """The whole number of pixels closest to a length (at least 1); with odd, the closest odd number (a centred kernel).
+    A half is rounded up (to within 1e-9 pixel, so that 1.5 A in pixels of 0.12 A is 13, whatever the last bits of 0.12)."""
+    n = length_a / pixel_a
+    half_up = lambda v: int(math.floor(v + 0.5 + 1e-9))  # noqa: E731
+    return max(1, 2 * half_up((n - 1.0) / 2.0) + 1) if odd else max(1, half_up(n))
+
+
+def region_mask(x, y, region):
+    """A region as a boolean [y, x] mask, from a mask of that shape (boolean, or of 0 and 1) or from rectangles
+    (x_lo, x_hi, y_lo, y_hi) in angstrom."""
+    region = np.asarray(region)
+    shape = (len(y), len(x))
+    if region.dtype != bool and region.shape == shape and region.size and np.isin(region, (0, 1)).all():
+        region = region.astype(bool)
+    if region.dtype == bool:
+        if region.shape != shape:
+            raise ValueError(f"a mask of shape {region.shape} was given for a frame of {shape} pixels [y, x]")
+        return region.copy()
+    try:
+        boxes = np.atleast_2d(region.astype(float))
+    except (TypeError, ValueError):
+        boxes = np.zeros((0, 0))
+    if boxes.ndim != 2 or boxes.shape[1] != 4:
+        raise ValueError(f"a region is a [y, x] mask of the frame's shape {shape} (boolean, or of 0 and 1) or rectangles "
+                         f"(x_lo, x_hi, y_lo, y_hi) in angstrom, not an array of shape {region.shape}")
+    xx, yy = np.meshgrid(np.asarray(x, dtype=float), np.asarray(y, dtype=float))
+    mask = np.zeros(xx.shape, dtype=bool)
+    for x_lo, x_hi, y_lo, y_hi in boxes:
+        mask |= (xx >= x_lo - 1e-9) & (xx <= x_hi + 1e-9) & (yy >= y_lo - 1e-9) & (yy <= y_hi + 1e-9)
     return mask
 
 
@@ -116,34 +186,109 @@ class Reference:
 
     # --- building, saving, loading -----------------------------------------------------
     @classmethod
-    def build(cls, data_path=DATA_PATH):
-        x, y, z_file, volume, sensor = load_volume(data_path)
-        z, to_energy, to_force, to_shift = conversion_matrices(sensor, Z_TOP_MOLECULE)
+    def build(cls, data_path=DATA_PATH, *, molecule_fraction=None, molecule_mask=None, kernel_a=None, corner_a=None,
+              substrate_mask=None, z_top_molecule=None, stiffness_n_per_m=None):
+        """The reference of a stored volume. The keywords are the options for other systems (module text); none of them
+        is needed for CoPc or the generated twins, and without them the arrays and meta are what they always were."""
+        if molecule_fraction is not None and molecule_mask is not None:
+            raise ValueError("give molecule_fraction or molecule_mask, not both")
+        if corner_a is not None and substrate_mask is not None:
+            raise ValueError("give corner_a or substrate_mask, not both")
+        if molecule_fraction is not None and not 0.0 < float(molecule_fraction) < 1.0:
+            raise ValueError(f"molecule_fraction must lie in (0, 1) (a fraction of the deepest closest-plane energy), not {molecule_fraction}")
+        x, y, z_file, volume, sensor = load_volume(data_path, stiffness_n_per_m)
+        z_top = Z_TOP_MOLECULE if z_top_molecule is None else float(z_top_molecule)
+        if z_top_molecule is not None and not (SMOOTH_ABOVE < z_top <= float(z_file[-1])):
+            raise ValueError(f"z_top_molecule must lie above {SMOOTH_ABOVE:g} A and at most at the top of the data of {Path(data_path).name} "
+                             f"({float(z_file[-1]):g} A), not {z_top_molecule!r}")
+        z, to_energy, to_force, to_shift = conversion_matrices(sensor, z_top)
         z_sub, to_energy_full, to_force_full, _ = conversion_matrices(sensor, float(z_file[-1]))
+        shape = (len(y), len(x))
+        dy, dx = pixel_size(y), pixel_size(x)
+        kernel = (KERNEL, KERNEL) if kernel_a is None else (to_pixels(kernel_a, dy, odd=True), to_pixels(kernel_a, dx, odd=True))
+        if substrate_mask is not None:
+            corners = region_mask(x, y, substrate_mask)
+            noise_corners = corners
+        elif corner_a is not None:
+            corners = corner_mask(shape, (to_pixels(corner_a, dy), to_pixels(corner_a, dx)))
+            noise_side = NOISE_CORNER / CORNER * corner_a   # the noise squares keep their size relative to the corner squares
+            noise_corners = corner_mask(shape, (to_pixels(noise_side, dy), to_pixels(noise_side, dx)))
+        else:
+            corners = corner_mask(shape)
+            noise_corners = corner_mask(shape, NOISE_CORNER)  # the squares the file's own noise figure was taken from
+        if not corners.any():
+            raise ValueError(f"the substrate region of {Path(data_path).name} holds no pixel of the {shape[1]} x {shape[0]} frame")
         df_raw = sample_heights(volume, z_file, z).astype(float)
-        smoothed = uniform_filter(df_raw, size=(KERNEL, KERNEL, 1), mode="nearest")
+        smoothed = uniform_filter(df_raw, size=(kernel[0], kernel[1], 1), mode="nearest")
         df = np.where(z > SMOOTH_ABOVE, smoothed, df_raw)
-        corners = corner_mask(df_raw.shape[:2])
         # the substrate curve is the corner mean of the reference's own values: the rule every estimate is held to
         substrate_df = df[corners].mean(axis=0)
         full = sample_heights(volume, z_file, z_sub).astype(float)
-        full = np.where(z_sub > SMOOTH_ABOVE, uniform_filter(full, size=(KERNEL, KERNEL, 1), mode="nearest"), full)
+        full = np.where(z_sub > SMOOTH_ABOVE, uniform_filter(full, size=(kernel[0], kernel[1], 1), mode="nearest"), full)
         substrate_df_full = full[corners].mean(axis=0)
         del full
         energy = (df - substrate_df) @ to_energy.T
-        noise_corners = corner_mask(df_raw.shape[:2], 15)  # the squares the file's own noise figure was taken from
         pixel_noise = np.sqrt(np.mean((df_raw - smoothed)[noise_corners] ** 2, axis=0))
-        molecule = energy[:, :, 0] < MOLECULE_BELOW_MEV
+        threshold = MOLECULE_BELOW_MEV
+        if molecule_mask is not None:
+            molecule, threshold = region_mask(x, y, np.asarray(molecule_mask, dtype=bool)), None
+        else:
+            if molecule_fraction is not None:   # a fraction of the deepest value; nothing is "over the molecule" if nothing attracts
+                threshold = float(molecule_fraction) * min(float(np.min(energy[:, :, 0])), 0.0)
+            molecule = energy[:, :, 0] < threshold
         iy, ix = np.unravel_index(int(np.argmin(energy[:, :, 0])), energy.shape[:2])
         meta = dict(f0_hz=sensor.f0_hz, stiffness_n_per_m=sensor.stiffness_n_per_m, amplitude_a=sensor.amplitude_a,
-                    z_top_molecule=Z_TOP_MOLECULE, z_top_substrate=float(z_file[-1]), smooth_above=SMOOTH_ABOVE, kernel=KERNEL,
-                    corner=CORNER, molecule_below_mev=MOLECULE_BELOW_MEV, data_file=Path(data_path).name,
+                    z_top_molecule=z_top, z_top_substrate=float(z_file[-1]), smooth_above=SMOOTH_ABOVE, kernel=KERNEL,
+                    corner=CORNER, molecule_below_mev=threshold, data_file=Path(data_path).name,
                     deepest_site=[float(x[ix]), float(y[iy])])
-        return cls(meta, x=x, y=y, z=z, z_substrate=z_sub, df_raw=df_raw, df=df, substrate_df=substrate_df,
-                   substrate_df_full=substrate_df_full, to_energy=to_energy, to_force=to_force, to_shift=to_shift,
-                   to_energy_full=to_energy_full, to_force_full=to_force_full, energy=energy,
-                   substrate_energy=to_energy_full @ substrate_df_full, substrate_force=to_force_full @ substrate_df_full,
-                   corner_mask=corners, molecule_mask=molecule, pixel_noise_hz=pixel_noise)
+        # the options used, and only those, are recorded (a default build keeps the meta it always had)
+        if kernel_a is not None:
+            meta.update(kernel=kernel[0] if kernel[0] == kernel[1] else list(kernel), kernel_a=float(kernel_a))
+        if corner_a is not None:
+            side = (to_pixels(corner_a, dy), to_pixels(corner_a, dx))
+            meta.update(corner=side[0] if side[0] == side[1] else list(side), corner_a=float(corner_a))
+        if substrate_mask is not None:
+            region = np.asarray(substrate_mask)
+            meta.update(corner=None, substrate_region="mask" if region.dtype == bool else np.atleast_2d(region.astype(float)).tolist(),
+                        substrate_pixels=int(corners.sum()))
+        if molecule_fraction is not None:
+            meta["molecule_fraction"] = float(molecule_fraction)
+        if molecule_mask is not None:
+            meta["molecule_mask"] = "user"
+        reference = cls(meta, x=x, y=y, z=z, z_substrate=z_sub, df_raw=df_raw, df=df, substrate_df=substrate_df,
+                        substrate_df_full=substrate_df_full, to_energy=to_energy, to_force=to_force, to_shift=to_shift,
+                        to_energy_full=to_energy_full, to_force_full=to_force_full, energy=energy,
+                        substrate_energy=to_energy_full @ substrate_df_full, substrate_force=to_force_full @ substrate_df_full,
+                        corner_mask=corners, molecule_mask=molecule, pixel_noise_hz=pixel_noise)
+        reference.check_masks()
+        return reference
+
+    @property
+    def settings(self):
+        """How the reference was built: every option of `build`, with the defaults for what its meta does not record
+        (files saved before 17 Dec record none of them)."""
+        m = self.meta
+        if m.get("molecule_mask") == "user":
+            molecule = "user mask"
+        elif "molecule_fraction" in m:
+            molecule = f"below {m['molecule_fraction']:g} of the deepest closest-plane energy ({m['molecule_below_mev']:.2f} meV)"
+        else:
+            molecule = f"below {m.get('molecule_below_mev', MOLECULE_BELOW_MEV):g} meV at the closest plane"
+        return dict(molecule=molecule, molecule_fraction=m.get("molecule_fraction"), molecule_below_mev=m.get("molecule_below_mev", MOLECULE_BELOW_MEV),
+                    kernel=m.get("kernel", KERNEL), kernel_a=m.get("kernel_a"), corner=m.get("corner", CORNER), corner_a=m.get("corner_a"),
+                    substrate_region=m.get("substrate_region", "corners"), substrate_pixels=int(np.sum(self.corner_mask)),
+                    z_top_molecule=m.get("z_top_molecule", Z_TOP_MOLECULE))
+
+    def check_masks(self):
+        """Raise ValueError if the molecule mask or the substrate region is empty, so that nothing could be scored. Called by
+        build, by score_energy, and by the benchmark when it sets up a run (benchmark.reference_for), before any acquisition."""
+        name = self.meta.get("data_file", "the volume")
+        if not np.any(self.corner_mask):
+            raise ValueError(f"the substrate region of the reference of {name} is empty; build it with corner_a or substrate_mask")
+        if not np.any(self.molecule_mask):
+            raise ValueError(f"the molecule mask of the reference of {name} is empty ({self.settings['molecule']}; the deepest molecule-specific "
+                             f"energy at the closest plane is {float(np.min(self.energy[:, :, 0])):.2f} meV): build it with molecule_fraction "
+                             f"(for example 0.2) or molecule_mask")
 
     def save(self, path=REFERENCE_PATH):
         path = Path(path)
@@ -235,6 +380,8 @@ class Reference:
     def score_energy(self, df_hat, energy_std=None, substrate_df=None):
         """Error of the molecule-specific energy obtained from an estimated frequency-shift volume [y, x, z],
         converted exactly as the reference was. Over the molecule unless stated."""
+        if not np.any(self.molecule_mask):
+            self.check_masks()
         error = self.molecule_energy(df_hat, substrate_df) - self.energy
         mol = self.molecule_mask
         iy, ix = self.site(*self.meta["deepest_site"])
@@ -323,7 +470,8 @@ class OrganizersResult:
     settings: dict
 
 
-def organizers_pipeline(volume, z_file, sensor, kernel=KERNEL, corner=5, z_step=5, z_top=None, z_keep=Z_TOP_MOLECULE, d=3.2, rows=25):
+def organizers_pipeline(volume, z_file, sensor, kernel=KERNEL, corner=5, z_step=5, z_top=None, z_keep=Z_TOP_MOLECULE, d=3.2, rows=25,
+                        substrate_mask=None):
     """The 2024 paper's processing on the full volume [y, x, z].
 
     kernel: their averaging kernel, applied to every constant-height image. corner: side of the
@@ -331,6 +479,9 @@ def organizers_pipeline(volume, z_file, sensor, kernel=KERNEL, corner=5, z_step=
     z_step: every z_step-th stored height is used (5 gives 0.05 A). z_top: where the
     Sader-Jarvis integral stops; None is the top of the data, as in the paper. z_keep: heights
     up to here are returned and fitted. d: the fixed offset of the fit (they use 3.2 to 3.65 A).
+    substrate_mask: a boolean [y, x] region averaged instead of the corner squares (17 Dec, for frames
+    without bare corners; a reference's own `corner_mask` can be given). Rectangles in angstrom must first be
+    made a mask with region_mask(x, y, rectangles), since this function is not given the axes.
     """
     z = np.asarray(z_file, dtype=float)[::z_step]
     if z_top is not None:
@@ -344,15 +495,19 @@ def organizers_pipeline(volume, z_file, sensor, kernel=KERNEL, corner=5, z_step=
         block = smoothed[r0:r0 + rows].astype(float)
         energy[r0:r0 + rows] = (block @ to_energy)[:, :, :keep]
         force[r0:r0 + rows] = (block @ to_force)[:, :, :keep]
-    corners = corner_mask(energy.shape[:2], corner)
+    if substrate_mask is not None and np.shape(substrate_mask) != energy.shape[:2]:
+        raise ValueError(f"substrate_mask must be a [y, x] mask of shape {energy.shape[:2]}; for rectangles use region_mask(x, y, ...) first")
+    corners = corner_mask(energy.shape[:2], corner) if substrate_mask is None else np.asarray(substrate_mask, dtype=bool)
     substrate_energy = energy[corners].mean(axis=0)
     energy -= substrate_energy
     force -= force[corners].mean(axis=0)
     fit = mie_fit(z[:keep], force.reshape(-1, keep), d=d, z_max=z_keep)
     shape = energy.shape[:2]
+    settings = dict(kernel=kernel, corner=corner, z_spacing=float(z[1] - z[0]), z_top=float(z[-1]), d=d)
+    if substrate_mask is not None:
+        settings.update(corner=None, substrate_pixels=int(corners.sum()))
     return OrganizersResult(z[:keep], energy, force, substrate_energy, force.min(axis=2), fit["epsilon_mev"].reshape(shape),
-                            fit["g"].reshape(shape), fit["z_eq"].reshape(shape), fit["valid"].reshape(shape),
-                            dict(kernel=kernel, corner=corner, z_spacing=float(z[1] - z[0]), z_top=float(z[-1]), d=d))
+                            fit["g"].reshape(shape), fit["z_eq"].reshape(shape), fit["valid"].reshape(shape), settings)
 
 
 if __name__ == "__main__":

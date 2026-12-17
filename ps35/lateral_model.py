@@ -31,6 +31,17 @@ What this module provides.
    structure finer than the grid; that part is interpolated back near the columns. Without it the
    model lost to plain interpolation below 1 A on a 1 A grid.
 
+6. Any substrate region (17 Dec; `substrate_regions`, `corner_blocks`, `region_weights`). The
+   substrate curve is the mean over the lattice's substrate region, by default four corner
+   squares. Any boolean region works: its connected parts are taken in the order of their first
+   pixel, row by row; a rectangular part is one block, any other is cut into rectangles. Where
+   the parts differ in size, or hold different numbers of the curves averaged, the mean over the
+   region weights each curve by its part's pixels over the part's number of curves (the extra
+   columns' mean; the model's variance of that mean weights the blocks by their pixels). For the
+   default corner squares everything is computed exactly as before (the plain mean). Every part
+   gets its own extra columns (strategies.corner_points), up to a fixed number for a region of
+   many parts.
+
 Simplifications, stated: one noise level per height on a grid; the kernel is a product of one
 along x and one along y; hyperparameters are fitted height by height, smoothed over height,
 and the length is not allowed to decrease with height.
@@ -184,14 +195,22 @@ class SurfaceGP:
         """The smooth field at the grid's own positions."""
         return self.predict(self.xs, self.ys)[0]
 
-    def mean_variance(self, blocks):
+    def mean_variance(self, blocks, weights=None):
         """Variance of the smooth field's mean over a union of equally large rectangular blocks, each given as (x positions, y positions).
-        Unlike the variance at one position, this needs the covariance between positions; on a grid it still factorises."""
+        Unlike the variance at one position, this needs the covariance between positions; on a grid it still factorises.
+        weights: for blocks of different sizes, each block's share of the mean (its number of positions); None is equal shares."""
         ax = [matern52(np.asarray(bx)[:, None] - self.xs[None, :], self.length).mean(axis=0) for bx, _ in blocks]
         ay = [matern52(np.asarray(by)[:, None] - self.ys[None, :], self.length).mean(axis=0) for _, by in blocks]
-        rotated = sum(np.outer(self._uy.T @ y, self._ux.T @ x) for x, y in zip(ax, ay)) / len(blocks)
-        prior = np.mean([[matern52(np.asarray(b1[0])[:, None] - np.asarray(b2[0])[None, :], self.length).mean()
-                          * matern52(np.asarray(b1[1])[:, None] - np.asarray(b2[1])[None, :], self.length).mean() for b2 in blocks] for b1 in blocks])
+        if weights is None:
+            rotated = sum(np.outer(self._uy.T @ y, self._ux.T @ x) for x, y in zip(ax, ay)) / len(blocks)
+            prior = np.mean([[matern52(np.asarray(b1[0])[:, None] - np.asarray(b2[0])[None, :], self.length).mean()
+                              * matern52(np.asarray(b1[1])[:, None] - np.asarray(b2[1])[None, :], self.length).mean() for b2 in blocks] for b1 in blocks])
+        else:
+            w = np.asarray(weights, dtype=float) / float(np.sum(weights))
+            rotated = sum(wb * np.outer(self._uy.T @ y, self._ux.T @ x) for wb, x, y in zip(w, ax, ay))
+            prior = sum(w1 * w2 * matern52(np.asarray(b1[0])[:, None] - np.asarray(b2[0])[None, :], self.length).mean()
+                        * matern52(np.asarray(b1[1])[:, None] - np.asarray(b2[1])[None, :], self.length).mean()
+                        for w1, b1 in zip(w, blocks) for w2, b2 in zip(w, blocks))
         return max(self.signal * float(prior) - self.signal ** 2 * float(np.sum(rotated ** 2 / self._spectrum)), 0.0)
 
 
@@ -268,9 +287,9 @@ class SurfaceStack:
         """Measured values minus the smooth field at the samples, [ys, xs, z]: what the model calls noise."""
         return self.values - np.stack([layer.at_samples() for layer in self.layers], axis=2)
 
-    def mean_variance(self, blocks):
+    def mean_variance(self, blocks, weights=None):
         """Per height, the variance of the smooth field's mean over a union of rectangular blocks (see SurfaceGP.mean_variance)."""
-        return np.array([layer.mean_variance(blocks) for layer in self.layers])
+        return np.array([layer.mean_variance(blocks, weights) for layer in self.layers])
 
 
 def fine_structure(stack, x, y, z, upper_fraction=0.5):
@@ -323,30 +342,94 @@ def height_correlation(residuals):
     return cov / np.outer(scale, scale)
 
 
-# --- from a grid of columns to the volume -------------------------------------------------------
+# --- the substrate region ---------------------------------------------------------------------
+def substrate_regions(mask):
+    """The connected parts of a substrate region [y, x] (pixels that touch at a side or a corner), each as (rows, columns)
+    index arrays in raster order, the parts in the order of their first pixel, row by row (for the four corner squares:
+    low y before high y, low x before high x)."""
+    from scipy.ndimage import label
+    labels, n = label(np.asarray(mask, dtype=bool), structure=np.ones((3, 3), dtype=int))
+    parts = [np.nonzero(labels == k) for k in range(1, n + 1)]
+    parts.sort(key=lambda part: (int(part[0][0]), int(part[1][0])))
+    return parts
+
+
+def _rectangles(rows, cols):
+    """One part as rectangles of index ranges (r0, r1, c0, c1), inclusive: the part itself if it is a rectangle; otherwise the
+    runs of consecutive columns in each row, with consecutive rows of identical runs merged, in order of row, then column."""
+    r0, r1, c0, c1 = int(rows.min()), int(rows.max()), int(cols.min()), int(cols.max())
+    if len(rows) == (r1 - r0 + 1) * (c1 - c0 + 1):
+        return [(r0, r1, c0, c1)]
+    runs = {}
+    for r in range(r0, r1 + 1):
+        c = np.sort(cols[rows == r])
+        breaks = np.nonzero(np.diff(c) > 1)[0]
+        runs[r] = tuple(zip(np.r_[c[0], c[breaks + 1]].tolist(), np.r_[c[breaks], c[-1]].tolist()))
+    out, start = [], r0
+    for r in range(r0 + 1, r1 + 2):
+        if r > r1 or runs[r] != runs[start]:
+            out += [(start, r - 1, a, b) for a, b in runs[start]]
+            start = r
+    return out
+
+
 def corner_blocks(x, y, corner_mask):
-    """The corner squares of a lattice as rectangular blocks (x positions, y positions)."""
-    rows, cols = np.where(corner_mask.any(axis=1))[0], np.where(corner_mask.any(axis=0))[0]
-
-    def halves(indices):
-        cut = int(np.argmax(np.diff(indices))) + 1
-        return indices[:cut], indices[cut:]
-
-    return [(x[c], y[r]) for r in halves(rows) for c in halves(cols)]
+    """The substrate region of a lattice (by default its corner squares) as rectangular blocks (x positions, y positions), in the
+    order of substrate_regions; a part that is not a rectangle gives several blocks."""
+    x, y = np.asarray(x), np.asarray(y)
+    return [(x[np.arange(c0, c1 + 1)], y[np.arange(r0, r1 + 1)])
+            for rows, cols in substrate_regions(corner_mask) for r0, r1, c0, c1 in _rectangles(rows, cols)]
 
 
+def block_weights(blocks):
+    """None if the blocks are equally large (mean_variance's equal shares are then exact), else each block's number of positions."""
+    sizes = [len(bx) * len(by) for bx, by in blocks]
+    return None if len(set(sizes)) <= 1 else np.array(sizes, dtype=float)
+
+
+def default_corners(mask):
+    """Whether a substrate region is the default one: the four corner squares of reference.CORNER pixels."""
+    from reference import CORNER, corner_mask
+    mask = np.asarray(mask, dtype=bool)
+    return mask.ndim == 2 and bool(np.array_equal(mask, corner_mask(mask.shape, CORNER)))
+
+
+def region_weights(x, y, mask, points):
+    """Weights that make a mean of curves measured at `points` (x, y) the mean over the substrate region [y, x]: each curve gets its
+    part's number of pixels divided by the number of curves in that part (a part without a curve drops out; a point whose nearest
+    pixel is outside the region gets 0). None, the plain mean, for the default corner squares (as before 17 Dec) and wherever
+    the weights all come out equal."""
+    if default_corners(mask):
+        return None
+    parts = substrate_regions(mask)
+    sizes = [len(rows) for rows, _ in parts]
+    label = np.zeros(np.shape(mask), dtype=int)
+    for k, (rows, cols) in enumerate(parts, 1):
+        label[rows, cols] = k
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    which = [int(label[int(np.argmin(np.abs(y - py))), int(np.argmin(np.abs(x - px)))]) for px, py in points]
+    counts = {k: which.count(k) for k in set(which)}
+    weights = np.array([sizes[k - 1] / counts[k] if k else 0.0 for k in which])
+    if not weights.size or weights.sum() <= 0 or np.ptp(weights) <= 1e-12 * weights.max():
+        return None
+    return weights / weights.sum()
+
+
+# --- from a grid of columns to the volume -------------------------------------------------------
 SUBSTRATE_OPTIONS = ("extra", "model+extra")
 
 
 def estimate_volume(xs, ys, values, stds, x, y, z, corner_mask, to_energy_row=None, pitch=None, corner_values=None, corner_stds=None,
-                    substrate="extra"):
+                    substrate="extra", corner_weights=None):
     """The volume from a regular grid of full columns.
 
     xs, ys: grid axes. values, stds: [ys, xs, z] columns and their error bars at heights z.
-    x, y: lattice axes; corner_mask [y, x]: the squares whose mean is the substrate curve.
+    x, y: lattice axes; corner_mask [y, x]: the squares whose mean is the substrate curve (any substrate region, section 6).
     to_energy_row: the row of the conversion that gives the energy at the closest plane (meV per Hz at each height), for energy error bars.
     corner_values, corner_stds: [n, z] extra columns measured inside the corner squares, if any. The substrate curve is then the
     plain mean of these columns; without them, the model's mean over the corner squares.
+    corner_weights: [n] weights of the extra columns in their mean (region_weights), for a region whose parts differ in size;
+    None, the default, is the plain mean.
     substrate: "extra" (since 16 Dec) as just said, or "model+extra", the behaviour before, kept only to reproduce runs scored
     before 16 Dec: the model's corner mean and the extra columns' mean, weighted by their variances.
     Returns (df [y, x, z], std [y, x, z], substrate_df [z], energy_std [y, x] or None, info).
@@ -401,14 +484,19 @@ def estimate_volume(xs, ys, values, stds, x, y, z, corner_mask, to_energy_row=No
     if substrate not in SUBSTRATE_OPTIONS:
         raise ValueError(f"substrate must be one of {SUBSTRATE_OPTIONS}, not {substrate!r}")
     n_corner = 0 if corner_values is None else len(corner_values)
-    if n_corner:
+    if n_corner and corner_weights is None:
         own = np.mean(corner_values, axis=0)
         own_var = (np.median(np.asarray(corner_stds) ** 2, axis=0) + stack.white) / n_corner   # each column: its noise and its position's white part
+    elif n_corner:
+        w = np.asarray(corner_weights, dtype=float) / float(np.sum(corner_weights))
+        own = w @ np.asarray(corner_values, dtype=float)
+        own_var = (np.median(np.asarray(corner_stds) ** 2, axis=0) + stack.white) * float(np.sum(w ** 2))
     if n_corner and substrate == "extra":
         substrate_df, substrate_var = own, own_var
     else:
         substrate_df = df[corner_mask].mean(axis=0)
-        substrate_var = stack.mean_variance(corner_blocks(np.asarray(x), np.asarray(y), corner_mask))
+        blocks = corner_blocks(np.asarray(x), np.asarray(y), corner_mask)
+        substrate_var = stack.mean_variance(blocks, block_weights(blocks))
         if n_corner:                                                                           # "model+extra"
             weight = substrate_var / np.maximum(substrate_var + own_var, 1e-30)               # the weight of the extra columns' mean
             substrate_df = (1.0 - weight) * substrate_df + weight * own

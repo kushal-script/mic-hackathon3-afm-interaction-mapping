@@ -13,6 +13,11 @@ Usage: python -I ps35/check_reference.py
    offset, and they hold out what was measured.
 6. The organizers' pipeline: the fit recovers a known curve, and on the data it reproduces
    what their paper states about it.
+7. Options for other systems (added 17 Dec): sizes in angstrom at the CoPc values give the
+   default reference bit for bit; a relative or user molecule mask, a substrate region other
+   than the corners and another top height do what they say; options round-trip through
+   save and load, and a file saved before them loads with the defaults; an empty mask fails
+   at build and in scoring with a clear message.
 
 Lines marked "note" report numbers to quote; they are not pass or fail.
 """
@@ -167,14 +172,14 @@ s_df, s_u = ref.score_frequency_shift(ref.df_raw + offset), ref.score_energy(ref
 report(abs(s_df["rms_hz"] - rms(offset)) < 1e-9 and s_u["rms_frame_closest_plane_mev"] < 1e-9,
        f"a curve added at every position (a substrate error): {s_df['rms_hz']:.3f} Hz in frequency shift, {s_u['rms_frame_closest_plane_mev']:.1e} meV in the molecule-specific energy")
 # exact values on a 0.5 A grid, interpolated back: what sparse lateral sampling alone costs
-iy, ix = np.arange(0, 200, 5), np.arange(0, 200, 5)
+iy, ix = np.arange(0, ref.df_raw.shape[0], 5), np.arange(0, ref.df_raw.shape[1], 5)
 sparse = np.empty_like(ref.df_raw)
 for k in range(len(ref.z)):
     sparse[:, :, k] = RectBivariateSpline(ref.y[iy], ref.x[ix], ref.df_raw[np.ix_(iy, ix)][:, :, k], kx=3, ky=3)(ref.y, ref.x)
 measured = np.array([(ref.x[i], ref.y[j]) for j in iy for i in ix])
 s_df, s_u = ref.score_frequency_shift(sparse, measured_xy=measured), ref.score_energy(sparse)
 closest_rms = rms((sparse - ref.df_raw)[ref.held_out(measured)][:, 0])
-report(s_df["n_held_out"] == 200 * 200 - len(measured) and abs(closest_rms - 0.045) < 0.01,
+report(s_df["n_held_out"] == ref.df_raw.shape[0] * ref.df_raw.shape[1] - len(measured) and abs(closest_rms - 0.045) < 0.01,
        f"exact values on a 0.5 A grid, interpolated: {len(measured)} measured positions held out of the score; at the closest plane {closest_rms:.3f} Hz "
        f"(the audit found 0.045)")
 note(f"that estimate scores {s_df['rms_hz']:.3f} Hz overall ({', '.join(f'{k} {v:.3f}' for k, v in s_df['rms_by_tier_hz'].items())}) and {s_u['rms_closest_plane_mev']:.1f} meV in energy at the closest plane")
@@ -218,6 +223,73 @@ report(np.isfinite(theirs[mol]).all(), f"accuracy baseline: on the full volume t
                                        f"(theirs is shallower by {np.mean(theirs[mol]):.1f} meV on average)")
 note(f"cut at 10 A like the reference, their pipeline differs by {rms(theirs_short[mol]):.1f} meV rms (shallower by {np.mean(theirs_short[mol]):.1f}): "
      f"this part is the method (Sader-Jarvis, and the kernel at the closest planes); the rest is the range above 10 A")
+
+print("\n7. Options for other systems")
+del volume, org, other, short
+DATA = ("x", "y", "z", "z_substrate", "df_raw", "df", "substrate_df", "substrate_df_full", "to_energy", "to_force", "to_shift", "to_energy_full",
+        "to_force_full", "energy", "substrate_energy", "substrate_force", "corner_mask", "molecule_mask", "pixel_noise_hz")
+
+
+def identical(a, b, names=DATA):
+    return all(np.array_equal(getattr(a, n), getattr(b, n)) for n in names)
+
+
+physical = Reference.build(kernel_a=0.5, corner_a=1.0)
+added = {k: v for k, v in physical.meta.items() if ref.meta.get(k, "absent") != v}
+report(identical(physical, ref) and added == {"kernel_a": 0.5, "corner_a": 1.0},
+       f"kernel 0.5 A and corner squares 1.0 A, the CoPc grid's 5 and 10 pixels: every array bit-identical to the default build; the meta adds only {added}")
+del physical
+user = Reference.build(molecule_mask=ref.molecule_mask, substrate_mask=ref.corner_mask)
+report(identical(user, ref, DATA[:-1]) and user.meta["molecule_mask"] == "user" and user.meta["substrate_region"] == "mask",
+       "the default's own molecule mask and corner squares given as user masks: every array bit-identical, recorded as user masks in the meta; "
+       f"the pixel noise is then read over the given region ({user.pixel_noise_hz[0]:.3f} Hz at 0 A, against {ref.pixel_noise_hz[0]:.3f} over the 15-pixel noise squares)")
+del user
+relative = Reference.build(molecule_fraction=0.2)
+threshold = 0.2 * float(ref.energy[:, :, 0].min())
+report(np.array_equal(relative.molecule_mask, ref.energy[:, :, 0] < threshold) and identical(relative, ref, ("energy", "df", "corner_mask"))
+       and abs(relative.meta["molecule_below_mev"] - threshold) < 1e-12,
+       f"relative mask, 0.2 of the deepest closest-plane energy: below {threshold:.2f} meV, {relative.molecule_mask.mean():.0%} of the frame "
+       f"(the absolute -20 meV: {ref.molecule_mask.mean():.0%}); energies unchanged")
+with tempfile.TemporaryDirectory() as tmp:
+    back = Reference.load(relative.save(os.path.join(tmp, "relative.npz")))
+report(back.meta == relative.meta and back.settings == relative.settings and np.array_equal(back.molecule_mask, relative.molecule_mask),
+       f"the options round-trip through save and load (settings: {back.settings['molecule']})")
+del back
+old = Reference.load(REFERENCE_PATH)
+defaults = old.settings
+report(not {"kernel_a", "corner_a", "molecule_fraction", "molecule_mask", "substrate_region"} & set(old.meta)
+       and (defaults["kernel"], defaults["corner"], defaults["molecule_below_mev"], defaults["substrate_region"], defaults["z_top_molecule"]) == (5, 10, -20.0, "corners", 10.0),
+       f"data/derived/{REFERENCE_PATH.name}, saved before the options, loads with the defaults: {defaults['molecule']}, kernel {defaults['kernel']} px, "
+       f"corners {defaults['corner']} px, top {defaults['z_top_molecule']:g} A")
+del old
+strip = Reference.build(substrate_mask=[(0.0, 19.9, 0.0, 1.0)])
+shift = strip.energy - ref.energy
+common = float(np.max(np.abs(shift - shift[:1, :1, :])))
+report(strip.corner_mask.sum() == 11 * 200 and common < 1e-9 and np.array_equal(strip.df, ref.df),
+       f"substrate region a strip along the bottom edge (y up to 1 A, {int(strip.corner_mask.sum())} pixels, no corner square): the molecule-specific "
+       f"energy moves by one curve common to every position (to {common:.0e} meV), {float(shift[0, 0, 0]):+.2f} meV at the closest plane")
+note(f"pixel noise read over that strip: {strip.pixel_noise_hz[0]:.3f} Hz at 0 A, {np.interp(5.0, strip.z, strip.pixel_noise_hz):.3f} at 5 A "
+     f"(over the corner squares: {ref.pixel_noise_hz[0]:.3f} and {np.interp(5.0, ref.z, ref.pixel_noise_hz):.3f})")
+del strip
+higher = Reference.build(z_top_molecule=12.5)
+moved = (higher.energy[:, :, 0] - ref.energy[:, :, 0])[ref.molecule_mask]
+report(abs(higher.z[-1] - 12.5) < 1e-9 and higher.meta["z_top_molecule"] == 12.5 and abs(np.mean(moved) - (-0.9)) < 0.3,
+       f"top height 12.5 A: lattice 0 to {higher.z[-1]:g} A; the closest-plane energy over the molecule moves by {np.mean(moved):+.1f} meV on average "
+       f"(part 3's estimate with the corners' raw curve: -0.9)")
+del higher
+errors = []
+try:
+    Reference.build(molecule_mask=np.zeros_like(ref.molecule_mask))
+except ValueError as error:
+    errors.append(str(error))
+emptied = Reference.load(REFERENCE_PATH)
+emptied.molecule_mask = np.zeros_like(emptied.molecule_mask)
+try:
+    emptied.score_energy(emptied.df)
+except ValueError as error:
+    errors.append(str(error))
+report(len(errors) == 2 and all("molecule mask" in e and "molecule_fraction" in e for e in errors),
+       f"an empty molecule mask fails at build and in score_energy with the same message: '{errors[0][:90]}...'" if errors else "an empty molecule mask fails")
 
 print("\nRESULT:", "all checks passed" if ok else "SOME CHECKS FAILED")
 sys.exit(0 if ok else 1)

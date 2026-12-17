@@ -202,11 +202,11 @@ Results, for drift from zero to 5 × 10⁻³ Å/s (the published figure is 30 pm
 
 | True drift (Å/s) | Velocity error after 45 s (Å/s) | Columns below 3 Å, with / without correction (Hz) | Pass at 0.5 Å, with / without (Hz) |
 |---|---|---|---|
-| 0 | 4 × 10⁻⁵; no correction switched on | 0.045 / 0.043 | 0.054 / 0.059 |
-| 8 × 10⁻⁵ (published) | 5 × 10⁻⁵ | not run here: the effect is below the noise within 45 s; on the benchmark see section 7, robustness sweep point 6 | |
-| 1 × 10⁻³ | 4 × 10⁻⁵ | 0.054 / 0.090 | 0.058 / 0.125 |
-| 2 × 10⁻³ | 3 × 10⁻⁵ | 0.046 / 0.166 | 0.054 / 0.228 |
-| 5 × 10⁻³ | 5 × 10⁻⁵ | 0.045 / 0.883 | 0.045 / 1.315 |
+| 0 | 2 × 10⁻⁵; no correction switched on | 0.036 / 0.039 | 0.063 / 0.054 |
+| 8 × 10⁻⁵ (published) | 4 × 10⁻⁵ | not run here: the effect is below the noise within 45 s; on the benchmark see section 7, robustness sweep point 6 | |
+| 1 × 10⁻³ | 3 × 10⁻⁵ | 0.036 / 0.095 | 0.065 / 0.109 |
+| 2 × 10⁻³ | 4 × 10⁻⁵ | 0.037 / 0.168 | 0.060 / 0.244 |
+| 5 × 10⁻³ | 4 × 10⁻⁵ | 0.034 / 0.898 | 0.051 / 1.344 |
 
 Errors are against the truth at the positions the algorithm asked for, about 40 s into a run. With the correction they stay at the no-drift level in every case.
 

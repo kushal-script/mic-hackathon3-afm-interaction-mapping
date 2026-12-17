@@ -89,7 +89,7 @@ Over three sets of true settings, Q is recovered within 2-5% and the time consta
 **Drift** (`ps35/drift.py`). An 11 x 11 patch of the current image, recorded at two heights, is registered in three dimensions.
 - The reference costs 5.4 s once; each check costs 1.6 s.
 - Once a velocity is significant, every command is shifted so the tip lands where it was asked.
-- At drifts from 0 to 5e-3 Å/s the velocity is known to 5e-5 Å/s after 45 s. Corrected columns stay at the no-drift error: 0.045 Hz at 5e-3 Å/s, against 0.883 Hz uncorrected.
+- At drifts from 0 to 5e-3 Å/s the velocity is known to 5e-5 Å/s after 45 s. Corrected columns stay at the no-drift error: 0.034 Hz at 5e-3 Å/s, against 0.898 Hz uncorrected.
 
 ### 3.3 Measuring without waiting
 
